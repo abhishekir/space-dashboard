@@ -70,15 +70,19 @@ if (tel) {
   say();
 }
 
-const ship = await load('starship.json');
-if (ship) {
-  say(`**starship.json** — ${ageOf(ship.generatedAt)} · source \`${ship.source}\``
-    + `${ship.stale ? ' · ⚠️ DEV MIRROR, data is stale' : ''}`);
+const sx = await load('spacex.json');
+if (sx) {
+  say(`**spacex.json** — ${ageOf(sx.generatedAt)} · source \`${sx.source}\``
+    + `${sx.stale ? ' · ⚠️ DEV MIRROR, data is stale' : ''}${sx.seeded ? ' · ⚠️ SEED DATA, fetcher did not run' : ''}`);
   say();
-  say(`- next: ${ship.next ? `**${ship.next.name}** @ ${ship.next.net} (${ship.next.status?.name ?? '?'})` : '**none**'}`);
-  say(`- upcoming: ${ship.upcoming?.length ?? 0} · previous: ${ship.previous?.length ?? 0}`);
-  const o = ship.outcomes ?? {};
-  say(`- outcomes across returned flights: ${o.success ?? 0} success / ${o.failure ?? 0} failure / ${o.other ?? 0} other`);
+  for (const [key, r] of Object.entries(sx.rockets ?? {})) {
+    const b = r.next?.boosters?.[0];
+    say(`- ${key}: next ${r.next ? `**${r.next.name}** @ ${r.next.net} (${r.next.status?.name ?? '?'})` : '**none**'}`
+      + `${b?.serial ? ` · ${b.serial} flight ${b.flightNumber ?? '?'}` : ''}`
+      + ` · upcoming ${r.upcoming?.length ?? 0} · previous ${r.previous?.length ?? 0}`
+      + ` · landings ${r.landings?.succeeded ?? 0}/${r.landings?.attempted ?? 0}`
+      + ` · timeline ${r.profile?.length ?? 0}`);
+  }
   say();
 }
 

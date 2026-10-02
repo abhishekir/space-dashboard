@@ -32,6 +32,16 @@
     <button role="tab" id="tab-roman"    aria-controls="panel-roman"    data-tab="roman"    class="tab" aria-selected="false">
       <span class="tab-dot" style="--dot:#4fd1c5"></span>Roman
     </button>
+    <button role="tab" id="tab-euclid"   aria-controls="panel-euclid"   data-tab="euclid"   class="tab" aria-selected="false">
+      <span class="tab-dot" style="--dot:#6ea8ff"></span>Euclid
+    </button>
+    <span class="tab-sep" aria-hidden="true"></span>
+    <button role="tab" id="tab-falcon9" aria-controls="panel-falcon9" data-tab="falcon9" class="tab" aria-selected="false">
+      <span class="tab-dot" style="--dot:#7dd3fc"></span>Falcon 9
+    </button>
+    <button role="tab" id="tab-falconheavy" aria-controls="panel-falconheavy" data-tab="falconheavy" class="tab" aria-selected="false">
+      <span class="tab-dot" style="--dot:#c4b5fd"></span>Falcon Heavy
+    </button>
     <button role="tab" id="tab-starship" aria-controls="panel-starship" data-tab="starship" class="tab" aria-selected="false">
       <span class="tab-dot" style="--dot:#ff8c42"></span>Starship
     </button>
@@ -104,49 +114,100 @@
     </div>
   </section>
 
-  <!-- ============================ STARSHIP ============================ -->
-  <section id="panel-starship" role="tabpanel" aria-labelledby="tab-starship" class="panel" style="--accent:#ff8c42;--accent-dim:#6b3418" hidden>
+  <!-- ============================ EUCLID ============================ -->
+  <section id="panel-euclid" role="tabpanel" aria-labelledby="tab-euclid" class="panel" style="--accent:#6ea8ff;--accent-dim:#1d3a66" hidden>
     <div class="panel-inner">
 
       <div class="hero">
-        <p class="eyebrow" id="starship-status">Next flight</p>
-        <h2>SpaceX Starship</h2>
-        <p class="lede">The fully reusable Super Heavy / Starship system, flying from Starbase, Texas. Flight 14 is the programme's first orbital attempt and first operational Starlink deployment.</p>
+        <p class="eyebrow">Operational · Sun–Earth L2 orbit</p>
+        <h2>Euclid</h2>
+        <p class="lede">ESA's dark-universe survey telescope, mapping the shapes and distances of billions of galaxies across about a third of the sky to chart dark matter and dark energy — Europe's counterpart to Roman, working from the same neighbourhood of space.</p>
       </div>
 
-      <div class="card" data-section="countdown">
-        <h3>Next launch</h3>
-        <div id="starship-countdown" class="countdown"></div>
-        <div class="stat-grid" id="starship-stats"></div>
+      <div class="card" data-section="location">
+        <h3>Current location</h3>
+        <div class="stat-grid" id="euclid-stats"></div>
+        <p class="note" id="euclid-location-note"></p>
       </div>
 
       <div class="card" data-section="mission">
         <h3>Current mission</h3>
-        <dl class="kv" id="starship-mission"></dl>
-        <p class="mission-desc" id="starship-desc"></p>
-      </div>
-
-      <div class="card" data-section="view">
-        <h3>3D view</h3>
-        <div class="segmented" role="group" aria-label="Starship 3D view mode">
-          <button class="seg is-active" data-mode="vehicle">Vehicle</button>
-          <button class="seg" data-mode="profile">Flight profile</button>
-        </div>
-        <p class="note" id="starship-view-note">The stack, drawn to published v3 proportions: 124.4 m tall, 9 m diameter.</p>
-      </div>
-
-      <div class="card" data-section="profile">
-        <h3>Flight profile</h3>
-        <ol class="timeline" id="starship-timeline"></ol>
+        <dl class="kv" id="euclid-mission"></dl>
       </div>
 
       <div class="card" data-section="data">
-        <h3>Latest updates</h3>
-        <div class="feed" id="starship-feed"></div>
+        <h3>Latest data &amp; findings</h3>
+        <div class="feed" id="euclid-feed"></div>
       </div>
 
     </div>
   </section>
+
+  <!-- ===================== SPACEX (Falcon 9, Falcon Heavy, Starship) =====================
+       One template, instantiated per rocket by main.js (ids are prefixed with the rocket key),
+       so the three panels cannot drift apart. -->
+  <template id="rocket-panel">
+    <section role="tabpanel" class="panel" hidden>
+      <div class="panel-inner">
+
+        <div class="hero">
+          <p class="eyebrow" data-id="status">Next flight</p>
+          <h2 data-id="title"></h2>
+          <p class="lede" data-id="lede"></p>
+        </div>
+
+        <div class="card" data-section="countdown">
+          <h3 data-id="countdown-title">Next launch</h3>
+          <p class="cd-caption" data-id="countdown-caption" hidden></p>
+          <div data-id="countdown" class="countdown"></div>
+          <div class="stat-grid" data-id="stats"></div>
+        </div>
+
+        <div class="card" data-section="booster">
+          <h3>First stage</h3>
+          <div class="boosters" data-id="boosters"></div>
+        </div>
+
+        <div class="card" data-section="mission">
+          <h3>Current mission</h3>
+          <dl class="kv" data-id="mission"></dl>
+          <p class="mission-desc" data-id="desc"></p>
+        </div>
+
+        <div class="card" data-section="vehicle">
+          <h3>Vehicle</h3>
+          <dl class="kv" data-id="specs"></dl>
+          <p class="note" data-id="specs-note"></p>
+        </div>
+
+        <div class="card" data-section="view">
+          <h3>3D view</h3>
+          <div class="segmented" role="group" data-id="segmented">
+            <button class="seg is-active" data-mode="vehicle">Vehicle</button>
+            <button class="seg" data-mode="profile">Flight profile</button>
+          </div>
+          <p class="note" data-id="view-note"></p>
+        </div>
+
+        <div class="card" data-section="profile">
+          <h3>Flight timeline</h3>
+          <ol class="timeline" data-id="timeline"></ol>
+        </div>
+
+        <div class="card" data-section="history">
+          <h3>Recent flights</h3>
+          <p class="note" data-id="history-summary"></p>
+          <ol class="history" data-id="history"></ol>
+        </div>
+
+        <div class="card" data-section="data">
+          <h3>Latest updates</h3>
+          <div class="feed" data-id="feed"></div>
+        </div>
+
+      </div>
+    </section>
+  </template>
 
 </main>
 
@@ -154,7 +215,8 @@
   <p>
     Positions from <a href="https://ssd.jpl.nasa.gov/horizons/" target="_blank" rel="noopener">JPL Horizons</a> ·
     launches from <a href="https://thespacedevs.com/llapi" target="_blank" rel="noopener">Launch Library 2</a> ·
-    news from <a href="https://spaceflightnewsapi.net/" target="_blank" rel="noopener">Spaceflight News API</a>.
+    news from <a href="https://spaceflightnewsapi.net/" target="_blank" rel="noopener">Spaceflight News API</a> ·
+    Earth imagery: <a href="https://visibleearth.nasa.gov/collection/1484/blue-marble" target="_blank" rel="noopener">NASA Blue Marble</a> and Black Marble.
     Not affiliated with NASA, ESA, CSA, STScI or SpaceX.
   </p>
 </footer>

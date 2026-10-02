@@ -23,6 +23,7 @@ const API = 'https://ssd.jpl.nasa.gov/api/horizons.api';
 export const BODIES = {
   jwst: { id: '-170', label: 'James Webb Space Telescope' },
   roman: { id: '-211', label: 'Nancy Grace Roman Space Telescope' },
+  euclid: { id: '-680', label: 'Euclid' },
   sun: { id: '10', label: 'Sun' },
   moon: { id: '301', label: 'Moon' },
 };

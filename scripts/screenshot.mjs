@@ -97,11 +97,8 @@ async function launch() {
   });
 }
 
-const TABS = [
-  { id: 'jwst', statsSel: '#jwst-stats .stat' },
-  { id: 'roman', statsSel: '#roman-stats .stat' },
-  { id: 'starship', statsSel: '#starship-stats .stat' },
-];
+const TABS = ['jwst', 'roman', 'euclid', 'falcon9', 'falconheavy', 'starship']
+  .map((id) => ({ id, statsSel: `#${id}-stats .stat` }));
 
 async function main() {
   await mkdir(OUT, { recursive: true });
@@ -119,7 +116,10 @@ async function main() {
   }
 
   const browser = await launch();
-  const page = await browser.newPage({ viewport: { width: 1600, height: 950 } });
+  // Reduced motion skips the L2 intro fly-in. Under SwiftShader the render
+  // loop is slow enough that the flight would still be in progress at capture
+  // time, and the screenshots would vary run to run.
+  const page = await browser.newPage({ viewport: { width: 1600, height: 950 }, reducedMotion: 'reduce' });
 
   const pageErrors = [];
   const consoleErrors = [];
@@ -178,12 +178,16 @@ async function main() {
     if (covered.length) failures.push(`${tab.id}: footer overlaps ${covered.join(', ')}`);
   }
 
-  // Starship has a second 3D mode worth capturing.
-  await page.click('#tab-starship');
-  await page.click('.seg[data-mode="profile"]');
-  await page.waitForTimeout(3000);
-  await page.screenshot({ path: join(OUT, 'starship-profile.png') });
-  console.log('  ✓ starship-profile.png');
+  // The rocket scene has a second 3D mode worth capturing. Every rocket panel
+  // has the same toggle, so scope the click to the visible one.
+  for (const id of ['falcon9', 'starship']) {
+    await page.click(`#tab-${id}`);
+    await page.click('.panel.is-active .seg[data-mode="profile"]');
+    await page.waitForTimeout(3000);
+    await page.screenshot({ path: join(OUT, `${id}-profile.png`) });
+    console.log(`  ✓ ${id}-profile.png`);
+  }
+  await page.click('.panel.is-active .seg[data-mode="vehicle"]');
 
   // Did data actually load, or is the page showing seed/empty state?
   const freshness = await page.evaluate(

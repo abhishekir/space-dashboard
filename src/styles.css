@@ -100,6 +100,13 @@ a:hover { text-decoration: underline; }
 }
 
 #tabs { display: flex; gap: 4px; flex: 1; }
+/* Divider between the telescope tabs and the SpaceX tabs. */
+.tab-sep {
+  flex: 0 0 1px;
+  align-self: stretch;
+  margin: 8px 6px;
+  background: var(--line);
+}
 
 .tab {
   appearance: none;
@@ -221,11 +228,17 @@ a:hover { text-decoration: underline; }
 }
 .hero h2 {
   margin: 0 0 10px;
-  font-size: 30px;
-  line-height: 1.1;
-  font-weight: 640;
-  letter-spacing: -0.028em;
-  text-shadow: 0 2px 26px rgba(0, 0, 0, 0.85);
+  font-size: 34px;
+  line-height: 1.08;
+  font-weight: 660;
+  letter-spacing: -0.032em;
+  /* White into the mission's accent. A gradient fill can't carry a
+     text-shadow, so the glow behind it comes from a drop-shadow filter. */
+  background: linear-gradient(100deg, #ffffff 30%, color-mix(in srgb, var(--accent) 70%, #ffffff) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 18px rgba(0, 0, 0, 0.8));
 }
 .lede {
   margin: 0;
@@ -238,6 +251,7 @@ a:hover { text-decoration: underline; }
 /* ---------------------------- Cards ---------------------------- */
 
 .card {
+  position: relative;
   background: var(--glass);
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -246,6 +260,33 @@ a:hover { text-decoration: underline; }
   -webkit-backdrop-filter: blur(20px) saturate(1.25);
   box-shadow: 0 8px 34px rgba(0, 0, 0, 0.42);
 }
+/* Accent hairline along the top edge, brightest at the left. */
+.card::before {
+  content: "";
+  position: absolute;
+  top: -1px; left: 16px; right: 16px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 75%, transparent) 25%, transparent 85%);
+  pointer-events: none;
+}
+
+/* Cards rise in, staggered, whenever a panel is shown. */
+@keyframes card-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: none; }
+}
+.panel.is-active .hero,
+.panel.is-active .card { animation: card-rise 0.6s cubic-bezier(.2, .7, .2, 1) both; }
+.panel.is-active .card:nth-of-type(1) { animation-delay: 0.06s; }
+.panel.is-active .card:nth-of-type(2) { animation-delay: 0.12s; }
+.panel.is-active .card:nth-of-type(3) { animation-delay: 0.18s; }
+.panel.is-active .card:nth-of-type(4) { animation-delay: 0.24s; }
+.panel.is-active .card:nth-of-type(n+5) { animation-delay: 0.3s; }
+@media (prefers-reduced-motion: reduce) {
+  .panel.is-active .hero,
+  .panel.is-active .card { animation: none; }
+}
+
 .card h3 {
   margin: 0 0 13px;
   font-size: 11px;
@@ -385,6 +426,12 @@ a:hover { text-decoration: underline; }
   margin-top: 6px;
 }
 .countdown.is-past .cd-num { color: var(--ink-2); text-shadow: none; }
+.cd-caption {
+  margin: -4px 0 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-3);
+}
 
 /* ---------------------------- Segmented ---------------------------- */
 
@@ -450,6 +497,41 @@ a:hover { text-decoration: underline; }
   color: var(--ink);
   margin-top: 2px;
 }
+
+/* ---------------------------- Recent flights ---------------------------- */
+
+.history {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.history li {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+.history li:first-child { border-top: 0; }
+.h-status {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-align: center;
+  padding: 3px 0;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+}
+.h-status.ok { color: #86efac; border-color: rgba(134, 239, 172, 0.35); }
+.h-status.bad { color: #fca5a5; border-color: rgba(252, 165, 165, 0.4); }
+.h-name { font-size: 12.5px; color: var(--ink); }
+.h-meta { font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); margin-top: 2px; }
+.boosters .stat-sub { line-height: 1.5; }
 
 /* ---------------------------- Feed ---------------------------- */
 
@@ -542,24 +624,43 @@ a:hover { text-decoration: underline; }
      so the tab row stayed on line one, squeezed to ~70px, with the buttons
      overflowing off-screen and effectively unclickable. Reset the basis. */
   #tabs { order: 3; flex: 0 0 100%; width: 100%; overflow-x: auto; padding-bottom: 2px; }
+  /* Six tabs overflow a phone: fade the trailing edge so the row reads as
+     scrollable instead of simply ending at a clipped label. */
+  #tabs {
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent);
+    mask-image: linear-gradient(90deg, #000 82%, transparent);
+  }
+  #tabs::-webkit-scrollbar { display: none; }
+  .tab { flex: 0 0 auto; }
   .freshness { order: 2; margin-left: auto; }
 
-  /* Canvas becomes a fixed banner; panels scroll beneath it. */
-  #viewport { height: 46vh; bottom: auto; }
+  /* Canvas becomes a fixed banner between the header and the panels. It used
+     to start at y=0 under the header, so the camera centred on a point ~56px
+     above the visible middle and the top of every scene was clipped. The
+     floor keeps it usable on short landscape phones. */
+  :root { --stage-h: max(220px, calc(46vh - var(--topbar-h))); }
+  #viewport { top: var(--topbar-h); height: var(--stage-h); bottom: auto; }
   #vignette {
     background:
-      radial-gradient(ellipse 130% 100% at 50% 38%, transparent 42%, rgba(3, 5, 12, .7) 100%),
-      linear-gradient(180deg, transparent 55%, rgba(5, 7, 15, .95) 100%);
+      radial-gradient(ellipse 130% 100% at 50% 45%, transparent 50%, rgba(3, 5, 12, .6) 100%),
+      linear-gradient(180deg, transparent 72%, rgba(5, 7, 15, .9) 100%);
   }
 
+  /* The padding that clears the banner is transparent but was still a hit
+     target, so it swallowed every drag, pinch and wheel aimed at the scene —
+     the 3D view could not be orbited or zoomed on a phone at all. Let events
+     fall through the panel; its cards and hero take them back. */
+  .panel-inner { pointer-events: none; }
+  .panel-inner > * { pointer-events: auto; }
   .panel-inner {
     width: auto;
     margin: 0 14px;
-    padding-top: calc(46vh + 14px);
+    padding-top: calc(var(--topbar-h) + var(--stage-h) + 14px);
     max-height: none;
     overflow: visible;
   }
-  .hero h2 { font-size: 25px; }
+  .hero h2 { font-size: 27px; }
   #legal { position: static; background: none; padding: 20px 16px 26px; }
 }
 

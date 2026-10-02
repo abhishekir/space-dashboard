@@ -12,9 +12,9 @@
     "test:horizons": "node scripts/test-horizons.mjs",
     "summarize": "node scripts/summarize-data.mjs",
     "fetch:telescopes": "node scripts/fetch-telescopes.mjs",
-    "fetch:starship": "node scripts/fetch-starship.mjs",
+    "fetch:spacex": "node scripts/fetch-spacex.mjs",
     "fetch:news": "node scripts/fetch-news.mjs",
-    "fetch:all": "npm run fetch:telescopes && npm run fetch:starship && npm run fetch:news",
+    "fetch:all": "npm run fetch:telescopes && npm run fetch:spacex && npm run fetch:news",
     "shots": "node scripts/screenshot.mjs",
     "smoke": "node scripts/screenshot.mjs --url"
   },

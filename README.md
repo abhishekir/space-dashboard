@@ -87,8 +87,9 @@ renders correctly on first clone with no network access. To pull fresh data:
 ```bash
 npm run fetch:all              # all three sources
 npm run fetch:telescopes       # JPL Horizons only
-LL2_DEV=1 npm run fetch:starship   # LL2 dev mirror: no rate limit, stale data
-npm run seed                   # regenerate the committed seed snapshot
+LL2_DEV=1 npm run fetch:spacex     # LL2 dev mirror: no rate limit, stale data
+npm run seed                   # regenerate the committed telescope seed
+npm run fetch:spacex -- --seed # recapture the SpaceX seed (4 production LL2 requests)
 ```
 
 Use `LL2_DEV=1` while iterating. The production LL2 endpoint gives you 15 requests an hour
@@ -133,10 +134,15 @@ Being clear about this is the difference between a data visualisation and a scre
 **Real:** spacecraft positions, trajectory paths, the Sun direction, the L2 point, the
 Sun–Earth–L2 axis, Starship's orbital ground-track geometry.
 
-**Illustrative:** Earth is drawn about 9× oversized; the spacecraft are symbolic markers many
-orders of magnitude too large (at true scale Webb's 6.5 m mirror is far below one pixel at a
-1.2-million-km viewing distance); Earth's landmasses are procedural noise, not cartography; the
-starfield is a plausible magnitude distribution, not a real catalogue.
+**Illustrative:** Earth is drawn about 9× oversized; the telescopes are simplified models built
+from published dimensions, drawn at one shared scale many orders of magnitude too large (at true
+scale Webb's 6.5 m mirror is far below one pixel at a 1.2-million-km viewing distance). Each holds
+its real Sun-facing attitude, but its roll about the Sun line is a fixed choice, not the current
+pointing. The starfield is a plausible magnitude distribution, not a real catalogue.
+
+**Real but not live:** Earth imagery is NASA Blue Marble (Dec 2004), Black Marble 2016 city
+lights and a static cloud composite — real geography, not today's weather. The Milky Way band is
+placed on the true galactic plane.
 
 The UI states the exaggeration factor on the location cards.
 
@@ -153,8 +159,8 @@ The UI states the exaggeration factor on the location cards.
 .github/workflows/deploy.yml   fetch → build → wrangler deploy, every 30 min
 scripts/
   lib/horizons.mjs             JPL Horizons client; coverage-window clamping lives here
-  fetch-telescopes.mjs         JWST (-170), Roman (-211), Sun (10) → telescopes.json
-  fetch-starship.mjs           Launch Library 2 → starship.json
+  fetch-telescopes.mjs         JWST (-170), Roman (-211), Euclid (-680), Sun (10) → telescopes.json
+  fetch-spacex.mjs             Launch Library 2: Falcon 9, Falcon Heavy, Starship → spacex.json
   fetch-news.mjs               Spaceflight News API → news.json
   make-seed.mjs                regenerates the committed seed snapshot
   screenshot.mjs               headless render + smoke assertions (npm run shots)
@@ -163,9 +169,11 @@ src/
   main.js                      data loading, panel rendering, tab + countdown logic
   styles.css                   the whole interface
   scene/
-    common.js                  starfield, Earth shader, labels, thick lines, bloom, env map
-    L2Scene.js                 Sun–Earth–L2 scene: Webb + Roman on real trajectories
-    StarshipScene.js           vehicle model + orbital ground track
+    common.js                  sky, Earth, labels, thick lines, bloom, env map, overlay pass
+    models.js                  JWST, Roman, Euclid models + Sun-facing attitude
+    rockets.js                 Falcon 9, Falcon Heavy, Starship models
+    L2Scene.js                 Sun–Earth–L2 scene: the three telescopes on real trajectories
+    RocketScene.js             selected rocket's model + launch-site globe and ground track
 ```
 
 ### Implementation notes worth knowing before you edit the scenes

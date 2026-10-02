@@ -3,8 +3,8 @@
 Project memory for Claude Code. Read `HANDOFF.md` once at the start of a fresh session
 for current state and the task queue. `README.md` is the human-facing doc.
 
-**Deep Field** — a live 3D dashboard for JWST, the Nancy Grace Roman Space Telescope, and
-SpaceX Starship. Vanilla JS + Vite + Three.js. No framework, no runtime dependencies beyond
+**Deep Field** — a live 3D dashboard for JWST, the Nancy Grace Roman Space Telescope, Euclid,
+and SpaceX's Falcon 9, Falcon Heavy and Starship. Vanilla JS + Vite + Three.js. No framework, no runtime dependencies beyond
 `three`.
 
 ---
@@ -53,13 +53,16 @@ Do not undo these without a deliberate reason. Each exists because the alternati
    panel. This applies to seed data too: `scripts/make-seed.mjs` contains real captured
    ephemeris rows, not plausible-looking ones.
 
-6. **The 3D view states its own exaggerations.** Earth is drawn ~9× oversized and spacecraft are
-   symbolic markers; the location cards say so. If you change `EARTH_DRAW_RADIUS`, the stated
+6. **The 3D view states its own exaggerations.** Earth is drawn ~9× oversized and the telescopes
+   are simplified models at one shared, vastly enlarged scale (`CRAFT_SCALE`); the location cards
+   say so, including that the roll about the Sun line is illustrative. If you change `EARTH_DRAW_RADIUS`, the stated
    factor updates automatically via `EARTH_EXAGGERATION` — keep that link intact.
 
-7. **Starship's ground track is labelled a *planned* profile.** No public live telemetry feed
-   exists. Launch timing and status are live from LL2; the trajectory is computed. Do not let
-   the copy imply otherwise.
+7. **Rocket ground tracks are computed, never presented as tracked.** No public live telemetry
+   feed exists for any SpaceX vehicle. Launch timing and status are live from LL2; a track is
+   drawn only when the orbit class fixes the inclination (SSO, polar, GTO/GEO due east;
+   Starship's due-east profile) and otherwise the view says it will not guess one —
+   `RocketScene.inclinationFor()`. Do not let the copy imply otherwise.
 
 ---
 
@@ -80,6 +83,18 @@ Do not undo these without a deliberate reason. Each exists because the alternati
 - Coverage bounds appear **only in error responses**. The successful reply that ends the retry
   loop says nothing about the window, so carry the bounds across attempts or they come back
   null.
+
+**Launch Library 2**
+- **LL2 silently ignores filters it doesn't support** — `rocket__configuration__id__in=…` among
+  them — and answers as if unfiltered, with every provider's launches. Only filters verified
+  live are used in `fetch-spacex.mjs` (`lsp__id=121`, `rocket__configuration__id=N`, `search=`),
+  and every list is re-checked client-side by rocket family. Test a new filter by checking
+  `count` against an unfiltered call before trusting it.
+- **"Upcoming" keeps a launch for a while after liftoff.** `next` excludes anything already in
+  the history or with a flown status, or the countdown shows a launch that has happened.
+- LL2 fills unassigned boosters and landings with placeholders ("Unknown FH", "Unknown (N/A)");
+  the fetcher and UI treat those as not-yet-assigned.
+- Budget: 4 requests per run, 8/hour at the 30-minute schedule. Iterate with `LL2_DEV=1`.
 
 **Three.js**
 - `THREE.Line` ignores `linewidth` on nearly every platform (ANGLE/D3D clamps to 1px).
@@ -104,9 +119,29 @@ Do not undo these without a deliberate reason. Each exists because the alternati
   always ≤ 0 and a front-face Fresnel term is stuck at a constant. The atmosphere rendered as a
   flat hard ring for this reason, hidden while heavy bloom smeared it.
 - **Bloom blurs the finished frame**, so nothing drawn inside the composer can sit cleanly on
-  top of a bright line. Labels are on `LABEL_LAYER` and drawn after it by `renderLabels()`.
+  top of a bright line. Labels are on `LABEL_LAYER`, and spacecraft/vehicle models on
+  `MODEL_LAYER`, both drawn after it by `renderOverlay()`. Models were moved there to kill glare:
+  sunlit shield and steel sit far above any threshold that still lets trails glow. **Lights that
+  should reach a model must `layers.enable(MODEL_LAYER)`**, or it renders unlit.
   Bloom thresholds are per scene and, in the Starship scene, per mode — a globe filling the
   frame is almost all above the vehicle's 0.22.
+
+- **The composer renders into its own target, so the canvas's `antialias` does nothing.**
+  `createComposer` passes a `samples: 4` HalfFloat target; without it every edge is aliased.
+- **The L2 scene sets `camera.up = +Z` before creating OrbitControls** (ecliptic north). With
+  the default +Y the idle orbit wobbles on a tilted axis. The Starship globe instead rotates
+  Earth-fixed +Z onto world +Y.
+- **Earth is real NASA imagery in `public/textures/`, served by the site itself** — never a
+  third-party URL (invariant 1). `createEarth` works in Earth-fixed coordinates (+Z north,
+  +X Greenwich; `SphereGeometry` is turned +90° about X to match). The L2 scene orients it with
+  obliquity + `earthRotationAngle()`; the Starship profile is lit by
+  `sunDirectionEarthFixed()` at the snapshot's NET. Keep both — they are what make the
+  continents and terminator true rather than decorative.
+- **Telescope attitude is not decorative.** `models.js` builds both in a body frame (+X boresight,
+  −Y toward the Sun) and `orientToSun()` puts the shield normal on the Sun vector from each
+  spacecraft. Don't reintroduce a spin or a fixed rotation.
+- The Milky Way and starfield are generated in galactic coordinates and rotated by
+  `GALACTIC_TO_ECLIPTIC`, so the band is where it really is in the L2 view.
 
 **CSS**
 - `#tabs` carries `flex: 1` (flex-basis `0%`) in the base rule, which beats `width: 100%` in the
@@ -117,6 +152,8 @@ Do not undo these without a deliberate reason. Each exists because the alternati
 **Headless rendering**
 - Under SwiftShader the render loop can starve the main thread, so DOM assertions need long
   timeouts (tens of seconds), not fixed sleeps. Real GPUs are instant.
+- `npm run shots` opens the page with `reducedMotion: 'reduce'`, which skips the L2 fly-in.
+  Under SwiftShader the flight is still running at capture time otherwise.
 - Chromium hangs on `goto` if background network calls to Google endpoints are blocked. The
   launch flags in `scripts/screenshot.mjs` disable them; keep them.
 

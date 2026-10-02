@@ -18,6 +18,9 @@ const BASE = 'https://api.spaceflightnewsapi.net/v4';
 const FEEDS = {
   jwst: ['James Webb', 'JWST'],
   roman: ['Nancy Grace Roman', 'Roman Space Telescope'],
+  euclid: ['Euclid telescope', 'Euclid ESA'],
+  falcon9: ['Falcon 9'],
+  falconheavy: ['Falcon Heavy'],
   starship: ['Starship'],
 };
 

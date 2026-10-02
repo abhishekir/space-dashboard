@@ -1,11 +1,504 @@
 {
-  "generatedAt": "2026-09-20T08:00:00.000Z",
-  "seeded": true,
-  "seedNote": "Placeholder so the panels render on first clone. `npm run fetch:news` replaces this with the live Spaceflight News API feed.",
+  "generatedAt": "2026-10-02T01:24:08.365Z",
   "source": "https://api.spaceflightnewsapi.net/v4",
   "feeds": {
-    "jwst": [],
-    "roman": [],
-    "starship": []
+    "jwst": [
+      {
+        "id": 40193,
+        "title": "What happened this month at the European Space Agency? (September 2026)",
+        "url": "https://www.esa.int/ESA_Multimedia/Videos/2026/10/What_happened_this_month_at_the_European_Space_Agency_September_2026",
+        "imageUrl": "https://www.esa.int/var/esa/storage/images/esa_multimedia/videos/2026/10/what_happened_this_month_at_the_european_space_agency_september_2026/27548693-1-eng-GB/What_happened_this_month_at_the_European_Space_Agency_September_2026_card_full.png",
+        "newsSite": "ESA",
+        "summary": "September was a month of milestones and discoveries. FLEX launched aboard Vega-C alongside Sentinel-3C. Sophie Adenot completed her third and final spacewalk, leading the mission as EV-1. BepiColombo separated from its Mercury Transfer Module, taking another step towards Mercury. Spectrum became the first rocket to reach orbit from continental Europe. And the James Webb Space Telescope found tiny brown dwarfs that could harbor the building blocks of planets.",
+        "publishedAt": "2026-10-01T12:30:00Z"
+      },
+      {
+        "id": 40144,
+        "title": "Galaxies in a cosmic house of mirrors",
+        "url": "https://www.esa.int/ESA_Multimedia/Images/2026/09/Galaxies_in_a_cosmic_house_of_mirrors",
+        "imageUrl": "https://www.esa.int/var/esa/storage/images/esa_multimedia/images/2026/09/galaxies_in_a_cosmic_house_of_mirrors/27538440-1-eng-GB/Galaxies_in_a_cosmic_house_of_mirrors_card_full.jpg",
+        "newsSite": "ESA",
+        "summary": "This NASA/ESA/CSA James Webb Space Telescope Picture of the Month features galaxies in great detail that have been warped and multiplied like they’ve stepped into a house of mirrors. The brilliant golden galaxies splashed across this image belong to a galaxy cluster called MACS J0454.1-0300. The orange galaxies concentrated on one side of the cluster are not actually part of the cluster and are much farther away from us.",
+        "publishedAt": "2026-09-29T08:00:00Z"
+      },
+      {
+        "id": 40062,
+        "title": "NASA’s Hubble Telescope Reaches Milestone, Looks for Elusive Supernova",
+        "url": "https://www.nasa.gov/image-article/nasas-hubble-telescope-reaches-milestone-looks-for-elusive-supernova/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2026/09/stsci-h-p26023a-m-2000x1207-1.jpg",
+        "newsSite": "NASA",
+        "summary": "NASA’s Hubble Space Telescope captured this image of massive galaxy cluster MACS J0417 (left of center) on Sept. 19, 2026. This galaxy cluster acts as a gravitational lens, bending and magnifying light from objects far behind it. Supernova Athena, discovered by NASA’s James Webb Space Telescope in 2025, is predicted to reappear between now and […]",
+        "publishedAt": "2026-09-23T18:43:43Z"
+      },
+      {
+        "id": 39949,
+        "title": "Webb reveals stunning panorama of star formation",
+        "url": "https://www.esa.int/Science_Exploration/Space_Science/Webb/Webb_reveals_stunning_panorama_of_star_formation",
+        "imageUrl": "https://www.esa.int/var/esa/storage/images/esa_multimedia/images/2026/09/star-forming_region_ic_348_nircam_image/27515180-1-eng-GB/Star-forming_region_IC_348_NIRCam_image_card_full.jpg",
+        "newsSite": "ESA",
+        "summary": "This starry view of the nearby star-forming region IC 348 is one of the largest images from the NASA/ESA/CSA James Webb Space Telescope released to the public so far. Using Webb, astronomers searched IC 348 for brown dwarfs, which are less massive than the smallest stars. The researchers discovered brown dwarfs just twice the mass of Jupiter, bringing the study of these curious objects into a new mass range.",
+        "publishedAt": "2026-09-15T14:00:00Z"
+      },
+      {
+        "id": 39950,
+        "title": "NASA’s Webb Reveals Dynamic Panorama of Star Formation",
+        "url": "https://science.nasa.gov/missions/webb/nasas-webb-reveals-dynamic-panorama-of-star-formation/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/webb/science/2026/09/STScI-01M0JFFAD7SDCCNHWT7T7P3QX9.png",
+        "newsSite": "NASA",
+        "summary": "This starry view of the nearby star-forming region IC 348 is one of the largest images released to date from NASA’s James Webb Space Telescope. Using Webb, astronomers searched IC 348 for brown dwarfs, which are less massive than the smallest stars. The researchers discovered brown dwarfs just twice the mass of Jupiter, bringing the […]",
+        "publishedAt": "2026-09-15T14:00:00Z"
+      },
+      {
+        "id": 39893,
+        "title": "Dust and Water in Sagittarius A*",
+        "url": "https://www.nasa.gov/image-article/dust-and-water-in-sagittarius-a/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2026/09/55459350878-2e1468b664-o.png",
+        "newsSite": "NASA",
+        "summary": "A brilliant concentration of stars takes center stage in this Aug. 11, 2026, image taken by NASA’s James Webb Space Telescope. Webb observed IRS 3, a star near the end of its life cycle, located within this starfield. Webb’s mid-infrared data revealed the clear signature of oxygen-rich silicate dust, as well as, for the first […]",
+        "publishedAt": "2026-09-10T16:14:03Z"
+      },
+      {
+        "id": 39862,
+        "title": "NASA’s Hubble, Webb Find Far-out Solar System Objects ‘Remember’ Past",
+        "url": "https://science.nasa.gov/missions/hubble/nasas-hubble-webb-find-far-out-solar-system-objects-remember-past/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/hubble/releases/2026/09/STScI-01KZC81GGE6DAJKS1C8KAXHZ2M.jpg",
+        "newsSite": "NASA",
+        "summary": "For the first time, scientists used the joint power of NASA’s Hubble and James Webb Space Telescopes to study some of the most far-flung bodies in our solar system, Trans-Neptunian Objects (TNOs). Some of these are the smallest and faintest ever directly seen. The researchers unexpectedly found fewer small TNOs than they expected, and that […]",
+        "publishedAt": "2026-09-08T14:00:28Z"
+      },
+      {
+        "id": 39682,
+        "title": "APOD: 2026 August 26 – JWST Images The Lion’s Head Nebula",
+        "url": "https://science.nasa.gov/image-article/apod-2026-august-26-jwst-images-the-lions-head-nebula/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/webb/science/2026/08/STScI-01KX6D0XBHSYP7Q1EM5QTC43RP.png",
+        "newsSite": "NASA",
+        "summary": "APOD Science APOD APOD: 2026 August 26 – JWST… Today’s APOD Archive Submissions Index Search Calendar RSS Education About Discuss   APOD Astronomy Picture of the Day Discover the cosmos! Each day a different image or photograph of our fascinating universe is featured, along with a brief explanation written by a professional astronomer. JWST Images […]",
+        "publishedAt": "2026-08-26T04:05:00Z"
+      },
+      {
+        "id": 39630,
+        "title": "Webb Opens Treasure Chest",
+        "url": "https://www.nasa.gov/image-article/webb-opens-treasure-chest/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2026/08/55457472091-12a8c7edb0-o.jpg",
+        "newsSite": "NASA",
+        "summary": "NASA’s James Webb Space Telescope captured this Aug. 6, 2026, infrared image of part of the Carina Nebula, a star-forming region also home to the Cosmic Cliffs. This feature, called the “Treasure Chest,” is an object known as a cometary globule. A cometary globule is an isolated cloud of gas and dust with a dense, […]",
+        "publishedAt": "2026-08-21T17:35:11Z"
+      },
+      {
+        "id": 36087,
+        "title": "JWST study links sulfur rich gas giants to core growth in distant HR 8799 system",
+        "url": "https://www.spacedaily.com/reports/JWST_study_links_sulfur_rich_gas_giants_to_core_growth_in_distant_HR_8799_system_999.html",
+        "imageUrl": "https://www.spxdaily.com/images-bg/ucsd-gas-giant-planet-formation-hr-8799-system-bg.jpg",
+        "newsSite": "SpaceDaily",
+        "summary": "Los Angeles CA (SPX) Feb 10, 2026\r\n\r\n\r\nGas giants are large planets composed mainly of hydrogen and helium with dense cores but no solid surfaces. Astronomers have long debated how the most massive of these worlds form and where the boundary lies between true planets and brown dwarfs. A new investigation of the HR 8799 planetary system using the James Webb Space Telescope provides key evidence that even very massive gas giants can gr",
+        "publishedAt": "2026-02-10T07:40:55Z"
+      }
+    ],
+    "roman": [
+      {
+        "id": 39913,
+        "title": "Help Refine Data from Space Telescopes with Artifact InSPECtor",
+        "url": "https://science.nasa.gov/get-involved/citizen-science/help-refine-data-from-space-telescopes-with-artifact-inspector/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/cds/citizen-science/highlights/2026/backgroundimage.001-Aimee_Schechter.jpg",
+        "newsSite": "NASA",
+        "summary": "How do scientists studying space with data from a telescope hundreds of thousands of miles away know that what they are seeing is real? A new NASA project, Artifact InSPECtor, invites you to find out – and by doing so, to help missions like Euclid and NASA’s new Nancy Grace Roman Space Telescope answer fundamental […]",
+        "publishedAt": "2026-09-11T19:48:09Z"
+      },
+      {
+        "id": 39898,
+        "title": "Roman telescope deploys solar array and communication systems, powers on Coronagraph Instrument",
+        "url": "https://www.nasaspaceflight.com/2026/09/roman-commissioning-update/",
+        "imageUrl": "https://www.nasaspaceflight.com/wp-content/uploads/2026/09/RST_Unloading_Shot_4k_60_ProRes.00493_print.jpg",
+        "newsSite": "NASASpaceflight",
+        "summary": "NASA’s Nancy Grace Roman Space Telescope successfully launched on Sunday, Aug. 30, atop a SpaceX…\r\nThe post Roman telescope deploys solar array and communication systems, powers on Coronagraph Instrument appeared first on NASASpaceFlight.com.",
+        "publishedAt": "2026-09-10T22:24:00Z"
+      },
+      {
+        "id": 39821,
+        "title": "Igniting Roman’s Journey",
+        "url": "https://www.nasa.gov/image-article/igniting-romans-journey/",
+        "imageUrl": "https://images-assets.nasa.gov/image/NHQ202608300037/NHQ202608300037~large.jpg",
+        "newsSite": "NASA",
+        "summary": "Now on a three-month, million-mile journey to its final orbit, NASA’s Nancy Grace Roman Space Telescope will soon reveal the universe’s darkest secrets. The mission launched at 7:26 a.m. EDT on Aug. 30 aboard a SpaceX Falcon Heavy rocket from Launch Complex 39A at the agency’s Kennedy Space Center in Florida. Roman pairs a large […]",
+        "publishedAt": "2026-09-03T14:24:23Z"
+      },
+      {
+        "id": 39746,
+        "title": "Roman Space Telescope Headed to Deep Space",
+        "url": "https://www.spacescout.info/2026/08/roman-space-telescope-headed-to-deep-space/",
+        "imageUrl": "https://i0.wp.com/www.spacescout.info/wp-content/uploads/2026/08/cameron-liftoff-header-scaled.jpg",
+        "newsSite": "Space Scout",
+        "summary": "The observatory will shed new light on the mystery of dark energy, observe distant exoplanets, and explore the structure of the universe.",
+        "publishedAt": "2026-08-31T14:54:27Z"
+      },
+      {
+        "id": 39745,
+        "title": "NASA’s Nancy Grace Roman Space Telescope Launches",
+        "url": "https://www.nasa.gov/image-article/nasas-nancy-grace-roman-space-telescope-launches/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2026/08/nhq20260830-admin-0001orig.jpg",
+        "newsSite": "NASA",
+        "summary": "NASA’s Nancy Grace Roman Space Telescope, aboard a SpaceX Falcon Heavy rocket, transits the Sun during launch from the agency’s Kennedy Space Center in Florida on Aug. 30, 2026. Roman is named after the agency’s first chief astronomer. Roman will survey billions of stars and galaxies with a field of view far larger than Hubble’s, […]",
+        "publishedAt": "2026-08-31T14:10:31Z"
+      },
+      {
+        "id": 39739,
+        "title": "Roman lifts off on a mission to survey the infrared sky",
+        "url": "https://www.esa.int/ESA_Multimedia/Images/2026/08/Roman_lifts_off_on_a_mission_to_survey_the_infrared_sky",
+        "imageUrl": "https://www.esa.int/var/esa/storage/images/esa_multimedia/images/2026/08/roman_lifts_off_on_a_mission_to_survey_the_infrared_sky/27439669-7-eng-GB/Roman_lifts_off_on_a_mission_to_survey_the_infrared_sky_card_full.jpg",
+        "newsSite": "ESA",
+        "summary": "NASA’s Nancy Grace Roman Space Telescope lifted off on a SpaceX Falcon Heavy rocket from NASA’s Kennedy Space Center in Florida, USA, at 07:26 EDT / 12:26 BST/ 13:26 CEST on 30 August 2026. With the successful launch, Roman began its mission to survey the sky in visible to near-infrared light to help reveal the nature of dark energy and dark matter. The telescope will also investigate the true diversity of exoplanets in our galaxy.",
+        "publishedAt": "2026-08-31T07:00:00Z"
+      },
+      {
+        "id": 39738,
+        "title": "APOD: 2026 August 31 – Launch of the Roman Space Telescope",
+        "url": "https://science.nasa.gov/image-article/apod-2026-august-31-launch-of-the-roman-space-telescope/",
+        "imageUrl": "https://blogs.nasa.gov/spacestation/wp-content/uploads/sites/240/2023/01/nasa-logo-web-rgb.png",
+        "newsSite": "NASA",
+        "summary": "APOD Science APOD APOD: 2026 August 31 –… Today’s APOD Archive Submissions Index Search Calendar RSS Education About Discuss   APOD Astronomy Picture of the Day Discover the cosmos! Each day a different image or photograph of our fascinating universe is featured, along with a brief explanation written by a professional astronomer. To view this […]",
+        "publishedAt": "2026-08-31T04:05:00Z"
+      },
+      {
+        "id": 39735,
+        "title": "Nancy Grace Roman Space Telescope Lifts Off to Open New Insights Into the Universe",
+        "url": "https://spacepolicyonline.com/news/nancy-grace-roman-space-telescope-lifts-off-to-open-new-insights-into-the-universe/",
+        "imageUrl": "https://spacepolicyonline.com/wp-content/uploads/2026/08/Roman-liftoff-Kraus-300x198.jpg",
+        "newsSite": "SpacePolicyOnline.com",
+        "summary": "NASA’s Nancy Grace Roman Space Telescope lifted off this morning on a mission to find more planets around other stars in the universe and solve the mysteries of dark energy […]",
+        "publishedAt": "2026-08-30T18:59:50Z"
+      },
+      {
+        "id": 39730,
+        "title": "NASA’s Dark Universe-Seeking Nancy Grace Roman Space Telescope Launches",
+        "url": "https://www.nasa.gov/news-release/nasas-dark-universe-seeking-nancy-grace-roman-space-telescope-launches/",
+        "imageUrl": "https://images-assets.nasa.gov/image/NHQ20260830_admin_0002/NHQ20260830_admin_0002~large.jpg",
+        "newsSite": "NASA",
+        "summary": "Now on a three-month, million-mile journey to its final orbit, NASA’s Nancy Grace Roman Space Telescope will soon reveal the universe’s darkest secrets. The mission launched at 7:26 a.m. EDT Sunday aboard a SpaceX Falcon Heavy rocket from Launch Complex 39A at the agency’s Kennedy Space Center in Florida. Roman pairs a large field of […]",
+        "publishedAt": "2026-08-30T13:18:06Z"
+      },
+      {
+        "id": 39728,
+        "title": "NASA, SpaceX set to launch the Nancy Grace Roman Space Telescope from Florida on Sunday",
+        "url": "https://www.nasaspaceflight.com/2026/08/roman-telescope-launch/",
+        "imageUrl": "https://www.nasaspaceflight.com/wp-content/uploads/2026/08/IMG_0596.jpeg",
+        "newsSite": "NASASpaceflight",
+        "summary": "NASA and SpaceX are set for the launch of NASA’s next great space observatory —…\r\nThe post NASA, SpaceX set to launch the Nancy Grace Roman Space Telescope from Florida on Sunday appeared first on NASASpaceFlight.com.",
+        "publishedAt": "2026-08-29T20:20:42Z"
+      }
+    ],
+    "euclid": [
+      {
+        "id": 39913,
+        "title": "Help Refine Data from Space Telescopes with Artifact InSPECtor",
+        "url": "https://science.nasa.gov/get-involved/citizen-science/help-refine-data-from-space-telescopes-with-artifact-inspector/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/cds/citizen-science/highlights/2026/backgroundimage.001-Aimee_Schechter.jpg",
+        "newsSite": "NASA",
+        "summary": "How do scientists studying space with data from a telescope hundreds of thousands of miles away know that what they are seeing is real? A new NASA project, Artifact InSPECtor, invites you to find out – and by doing so, to help missions like Euclid and NASA’s new Nancy Grace Roman Space Telescope answer fundamental […]",
+        "publishedAt": "2026-09-11T19:48:09Z"
+      },
+      {
+        "id": 38814,
+        "title": "Euclid discovers the most ancient quasar in the Universe",
+        "url": "https://www.esa.int/Science_Exploration/Space_Science/Euclid/Euclid_discovers_the_most_ancient_quasar_in_the_Universe",
+        "imageUrl": "https://www.esa.int/var/esa/storage/images/esa_multimedia/images/2026/07/artist_s_concept_of_an_ancient_quasar/27308353-1-eng-GB/Artist_s_concept_of_an_ancient_quasar_card_full.jpg",
+        "newsSite": "ESA",
+        "summary": "From the ESA Blogs.",
+        "publishedAt": "2026-07-06T06:30:00Z"
+      },
+      {
+        "id": 38707,
+        "title": "This Month at ESA: June 2026",
+        "url": "https://www.esa.int/ESA_Multimedia/Videos/2026/06/This_Month_at_ESA_June_2026",
+        "imageUrl": "https://www.esa.int/var/esa/storage/images/esa_multimedia/videos/2026/06/this_month_at_esa_june_2026/27353263-1-eng-GB/This_Month_at_ESA_June_2026_card_full.png",
+        "newsSite": "ESA",
+        "summary": "What did space have in store for Europe this month? This June, ESA astronaut Luca Parmitano was named pilot of NASA's Artemis III mission, Ariane 6 set a new European launch record, Proba-3 returned to operations, ESA satellites detected early signs of El Niño, Euclid unveiled its most detailed view yet of the Milky Way's galactic centre, and Sophie Adenot reached the halfway point of her εpsilon mission aboard the International Space Station.",
+        "publishedAt": "2026-06-29T14:00:00Z"
+      },
+      {
+        "id": 38700,
+        "title": "Euclid studies Milky Way center, supports future Roman observations",
+        "url": "https://www.nasaspaceflight.com/2026/06/euclid-galactic-bulge-survey/",
+        "imageUrl": "https://www.nasaspaceflight.com/wp-content/uploads/2026/06/euclid_galactic_bulge_roman.jpg",
+        "newsSite": "NASASpaceflight",
+        "summary": "The European Space Agency (ESA) recently released a new picture of the center of the…\r\nThe post Euclid studies Milky Way center, supports future Roman observations appeared first on NASASpaceFlight.com.",
+        "publishedAt": "2026-06-28T21:42:13Z"
+      },
+      {
+        "id": 38686,
+        "title": "Euclid Sees Heart of Milky Way",
+        "url": "https://www.nasa.gov/image-article/euclid-sees-heart-of-milky-way/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2026/06/euclid-s-view-of-our-galaxy-s-bulge.jpg",
+        "newsSite": "NASA",
+        "summary": "Euclid, an ESA (European Space Agency) mission with NASA contributions, took a new look at the heart of our Milky Way galaxy, seen in this image released on June 24, 2026. This observation overlaps with a region scientists will observe with NASA’s Nancy Grace Roman Space Telescope, launching later this summer. This sneak peek gives […]",
+        "publishedAt": "2026-06-26T15:21:18Z"
+      },
+      {
+        "id": 38639,
+        "title": "Euclid View of Milky Way Heart Previews Core Survey by NASA’s Roman",
+        "url": "https://www.nasa.gov/missions/roman-space-telescope/euclid-view-of-milky-way-heart-previews-core-survey-by-nasas-roman/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2026/06/e-zoomable.jpg",
+        "newsSite": "NASA",
+        "summary": "A new look at the heart of our Milky Way galaxy by Euclid, an ESA (European Space Agency) mission with NASA contributions, overlaps with a region scientists will observe with NASA’s Nancy Grace Roman Space Telescope, launching later this summer. This sneak peek gives astronomers a major jumpstart on a core Roman survey, helping scientists […]",
+        "publishedAt": "2026-06-24T18:41:45Z"
+      },
+      {
+        "id": 38629,
+        "title": "ESA’s Euclid captures the Milky Way’s crowded heart",
+        "url": "https://www.esa.int/ESA_Multimedia/Videos/2026/06/ESA_s_Euclid_captures_the_Milky_Way_s_crowded_heart",
+        "imageUrl": "https://www.esa.int/var/esa/storage/images/esa_multimedia/videos/2026/06/esa_s_euclid_captures_the_milky_way_s_crowded_heart/27343452-1-eng-GB/ESA_s_Euclid_captures_the_Milky_Way_s_crowded_heart_card_full.png",
+        "newsSite": "ESA",
+        "summary": "This is the largest high-resolution photo ever made of our Milky Way galaxy’s centre in visible light. It was taken on 23 March 2025 by the European Space Agency’s Euclid space telescope. Packed with more than 60 million stars, this image opens the door for scientists to confirm the existence of any exoplanet found in this region and measure its mass using tiny changes in starlight over time.",
+        "publishedAt": "2026-06-24T10:00:00Z"
+      },
+      {
+        "id": 38630,
+        "title": "ESA’s Euclid captures the Milky Way’s crowded heart",
+        "url": "https://www.esa.int/Science_Exploration/Space_Science/Euclid/ESA_s_Euclid_captures_the_Milky_Way_s_crowded_heart",
+        "imageUrl": "https://www.esa.int/var/esa/storage/images/esa_multimedia/images/2026/06/euclid_s_view_of_our_galaxy_s_bulge_16_9_cutout/27320856-1-eng-GB/Euclid_s_view_of_our_galaxy_s_bulge_16_9_cutout_card_full.jpg",
+        "newsSite": "ESA",
+        "summary": "From the ESA Blogs.",
+        "publishedAt": "2026-06-24T10:00:00Z"
+      },
+      {
+        "id": 37615,
+        "title": "Euclid Space Warps: help spot galaxies bending spacetime",
+        "url": "https://www.esa.int/Science_Exploration/Space_Science/Euclid/Euclid_Space_Warps_help_spot_galaxies_bending_spacetime",
+        "imageUrl": "https://www.esa.int/var/esa/storage/images/esa_multimedia/images/2025/03/strong_gravitational_lenses_captured_by_euclid/26615081-1-eng-GB/Strong_gravitational_lenses_captured_by_Euclid_card_full.jpg",
+        "newsSite": "ESA",
+        "summary": "From the ESA Blogs.",
+        "publishedAt": "2026-04-21T09:00:00Z"
+      },
+      {
+        "id": 36814,
+        "title": "Help Galaxy Zoo: Tidal Tales Open Cosmic Storybook",
+        "url": "https://science.nasa.gov/get-involved/citizen-science/help-galaxy-zoo-tidal-tales-open-cosmic-storybook/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/cds/citizen-science/projects/Euclid_GalazyZoo_TidalTales.png",
+        "newsSite": "NASA",
+        "summary": "Galaxies carry the imprints of past encounters. When they pass near one another or collide, gravity pulls their stars into long tails, thin streams, and faint shells – features that preserve the history of these dramatic events. Thanks to deep, high-resolution images from the Euclid space telescope, an ESA (European Space Agency) mission with critical contributions from NASA, we can now see these delicate structures more clearly than ever before in unprecedented numbers.",
+        "publishedAt": "2026-03-12T15:41:54Z"
+      }
+    ],
+    "falcon9": [
+      {
+        "id": 40204,
+        "title": "Falcon Heavy to fly its first mission for U.S. spy satellite agency",
+        "url": "https://spaceflightnow.com/2026/10/01/falcon-heavy-to-fly-its-first-mission-for-u-s-spy-satellite-agency/",
+        "imageUrl": "http://spaceflightnow.com/wp-content/uploads/2026/10/20261001-Falcon-Heavy-Sunset-Feature-Image.jpg",
+        "newsSite": "Spaceflight Now",
+        "summary": "The 14th Falcon Heavy rocket is scheduled to blast off on a clandestine mission from Launch Complex 39A at NASA’s Kennedy Space Center at 11:53 p.m. EDT (0353 UTC). ",
+        "publishedAt": "2026-10-01T22:37:30Z"
+      },
+      {
+        "id": 40201,
+        "title": "Falcon Heavy set to launch classified NROL-97 to high-energy orbit",
+        "url": "https://www.nasaspaceflight.com/2026/10/nrol97-launch/",
+        "imageUrl": "https://www.nasaspaceflight.com/wp-content/uploads/2026/10/20260930_CC_NROL_97_sunset_DSC_0504_desktop_32cdaaf193-scaled-e1790881481877.jpg",
+        "newsSite": "NASASpaceflight",
+        "summary": "SpaceX’s Falcon Heavy is poised atop Launch Complex 39A once again, this time to launch…\nThe post Falcon Heavy set to launch classified NROL-97 to high-energy orbit appeared first on NASASpaceFlight.com.",
+        "publishedAt": "2026-10-01T19:17:40Z"
+      },
+      {
+        "id": 40200,
+        "title": "NASA’s SpaceX Crew-13 Launches",
+        "url": "https://www.nasa.gov/image-article/nasas-spacex-crew-13-launches/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2026/10/55563235995-2bae0fafbc-o.jpg",
+        "newsSite": "NASA",
+        "summary": "In this Oct. 1, 2026, photo, a SpaceX Falcon 9 rocket and Dragon spacecraft launch from Space Launch Complex 40 at Cape Canaveral Space Force Station in Florida. The spacecraft is carrying NASA astronauts Jessica Watkins and Luke Delaney, CSA (Canadian Space Agency) astronaut Joshua Kutryk, and Roscosmos cosmonaut Sergey Teteryatnikov to the International Space Station for a […]",
+        "publishedAt": "2026-10-01T18:05:38Z"
+      },
+      {
+        "id": 40199,
+        "title": "Live coverage: AI datacenter prototypes, energy redirection demonstrators and more launching on SpaceX’s Transporter-18",
+        "url": "https://spaceflightnow.com/2026/10/01/live-coverage-ai-datacenter-prototypes-energy-redirection-demonstrators-and-more-launching-on-spacexs-transporter-18/",
+        "imageUrl": "http://spaceflightnow.com/wp-content/uploads/2026/10/20261001-Vandenberg-File-Feature-Image.jpg",
+        "newsSite": "Spaceflight Now",
+        "summary": "The mission carries 130 payloads onboard the Falcon 9 rocket heading to a Sun-synchronous orbit. Liftoff from pad 4E at Vandenberg Space Force Base is scheduled for 11:32 a.m. PDT (2:32 p.m. EDT / 1832 UTC). ",
+        "publishedAt": "2026-10-01T17:51:39Z"
+      },
+      {
+        "id": 40186,
+        "title": "Starfish Otter, other payloads set to launch on Transporter 18",
+        "url": "https://www.nasaspaceflight.com/2026/10/transporter-18/",
+        "imageUrl": "https://www.nasaspaceflight.com/wp-content/uploads/2026/09/0C67D3BF-9038-495A-A53F-3E356705001C-scaled.jpeg",
+        "newsSite": "NASASpaceflight",
+        "summary": "SpaceX plans to launch a Transporter rideshare mission aboard a Falcon 9 from California, on…\r\nThe post Starfish Otter, other payloads set to launch on Transporter 18 appeared first on NASASpaceFlight.com.",
+        "publishedAt": "2026-10-01T12:55:06Z"
+      },
+      {
+        "id": 40181,
+        "title": "Live coverage: NASA, SpaceX to launch next crewed mission to the International Space Station",
+        "url": "https://spaceflightnow.com/2026/10/01/live-coverage-nasa-spacex-to-launch-next-crewed-mission-to-the-international-space-station/",
+        "imageUrl": "http://spaceflightnow.com/wp-content/uploads/2026/09/20260930_Crew-13_Dragon_MC-1.jpeg",
+        "newsSite": "Spaceflight Now",
+        "summary": "NASA astronaut Jessica Watkins, will become the first agency astronaut to fly for a second time onboard a SpaceX Dragon spacecraft. Liftoff of the Falcon 9 rocket from pad 40 at Cape Canaveral Space Force Base is scheduled for 11:10 a.m. EDT (1510 UTC).",
+        "publishedAt": "2026-10-01T02:03:53Z"
+      },
+      {
+        "id": 40162,
+        "title": "Launch Preview: Crew-13 to launch to ISS, Falcon Heavy to launch mission for the NRO",
+        "url": "https://www.nasaspaceflight.com/2026/09/launch-preview-092926/",
+        "imageUrl": "https://www.nasaspaceflight.com/wp-content/uploads/2025/08/Gy7aFPMXMAAkg8X.jpeg",
+        "newsSite": "NASASpaceflight",
+        "summary": "Four orbital launches are expected this week, all by SpaceX’s Falcon 9 and Falcon Heavy…\r\nThe post Launch Preview: Crew-13 to launch to ISS, Falcon Heavy to launch mission for the NRO appeared first on NASASpaceFlight.com.",
+        "publishedAt": "2026-09-29T21:48:36Z"
+      },
+      {
+        "id": 40153,
+        "title": "Crew-13 Rocket and Spacecraft at Launch Pad",
+        "url": "https://www.nasa.gov/image-article/crew-13-rocket-and-spacecraft-at-launch-pad/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2026/09/55555912182-5c7a52ae0f-o.jpg",
+        "newsSite": "NASA",
+        "summary": "Ahead of NASA’s SpaceX Crew-13 mission launch, a SpaceX Falcon 9 rocket and Dragon spacecraft are vertical at the launch pad of Space Launch Complex 40 at Cape Canaveral Space Force Station in Florida in this Sept. 27, 2026, photo. NASA astronauts Jessica Watkins and Luke Delaney, CSA (Canadian Space Agency) astronaut Joshua Kutryk, and Roscosmos cosmonaut Sergey […]",
+        "publishedAt": "2026-09-29T15:31:56Z"
+      }
+    ],
+    "falconheavy": [
+      {
+        "id": 40204,
+        "title": "Falcon Heavy to fly its first mission for U.S. spy satellite agency",
+        "url": "https://spaceflightnow.com/2026/10/01/falcon-heavy-to-fly-its-first-mission-for-u-s-spy-satellite-agency/",
+        "imageUrl": "http://spaceflightnow.com/wp-content/uploads/2026/10/20261001-Falcon-Heavy-Sunset-Feature-Image.jpg",
+        "newsSite": "Spaceflight Now",
+        "summary": "The 14th Falcon Heavy rocket is scheduled to blast off on a clandestine mission from Launch Complex 39A at NASA’s Kennedy Space Center at 11:53 p.m. EDT (0353 UTC). ",
+        "publishedAt": "2026-10-01T22:37:30Z"
+      },
+      {
+        "id": 40201,
+        "title": "Falcon Heavy set to launch classified NROL-97 to high-energy orbit",
+        "url": "https://www.nasaspaceflight.com/2026/10/nrol97-launch/",
+        "imageUrl": "https://www.nasaspaceflight.com/wp-content/uploads/2026/10/20260930_CC_NROL_97_sunset_DSC_0504_desktop_32cdaaf193-scaled-e1790881481877.jpg",
+        "newsSite": "NASASpaceflight",
+        "summary": "SpaceX’s Falcon Heavy is poised atop Launch Complex 39A once again, this time to launch…\nThe post Falcon Heavy set to launch classified NROL-97 to high-energy orbit appeared first on NASASpaceFlight.com.",
+        "publishedAt": "2026-10-01T19:17:40Z"
+      },
+      {
+        "id": 40162,
+        "title": "Launch Preview: Crew-13 to launch to ISS, Falcon Heavy to launch mission for the NRO",
+        "url": "https://www.nasaspaceflight.com/2026/09/launch-preview-092926/",
+        "imageUrl": "https://www.nasaspaceflight.com/wp-content/uploads/2025/08/Gy7aFPMXMAAkg8X.jpeg",
+        "newsSite": "NASASpaceflight",
+        "summary": "Four orbital launches are expected this week, all by SpaceX’s Falcon 9 and Falcon Heavy…\r\nThe post Launch Preview: Crew-13 to launch to ISS, Falcon Heavy to launch mission for the NRO appeared first on NASASpaceFlight.com.",
+        "publishedAt": "2026-09-29T21:48:36Z"
+      },
+      {
+        "id": 39843,
+        "title": "Live coverage: SpaceX to launch 80th Starlink mission of 2026",
+        "url": "https://spaceflightnow.com/2026/09/05/live-coverage-spacex-to-launch-80th-starlink-mission-of-2026/",
+        "imageUrl": "http://spaceflightnow.com/wp-content/uploads/2026/04/20260414-Falcon-9-File.jpg",
+        "newsSite": "Spaceflight Now",
+        "summary": "SpaceX decided to shift all Starlink missions flying on Falcon 9 rockets to the West Coast as it pushes towards the debut of its Starship-Super Heavy in Florida. Liftoff of the Starlink 15-24 mission from Vandenberg Space Force Base is scheduled during a window that opens at 3:59 a.m. PDT (6:59 a.m. EDT / 1059 UTC).",
+        "publishedAt": "2026-09-05T22:06:47Z"
+      },
+      {
+        "id": 39821,
+        "title": "Igniting Roman’s Journey",
+        "url": "https://www.nasa.gov/image-article/igniting-romans-journey/",
+        "imageUrl": "https://images-assets.nasa.gov/image/NHQ202608300037/NHQ202608300037~large.jpg",
+        "newsSite": "NASA",
+        "summary": "Now on a three-month, million-mile journey to its final orbit, NASA’s Nancy Grace Roman Space Telescope will soon reveal the universe’s darkest secrets. The mission launched at 7:26 a.m. EDT on Aug. 30 aboard a SpaceX Falcon Heavy rocket from Launch Complex 39A at the agency’s Kennedy Space Center in Florida. Roman pairs a large […]",
+        "publishedAt": "2026-09-03T14:24:23Z"
+      },
+      {
+        "id": 39745,
+        "title": "NASA’s Nancy Grace Roman Space Telescope Launches",
+        "url": "https://www.nasa.gov/image-article/nasas-nancy-grace-roman-space-telescope-launches/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2026/08/nhq20260830-admin-0001orig.jpg",
+        "newsSite": "NASA",
+        "summary": "NASA’s Nancy Grace Roman Space Telescope, aboard a SpaceX Falcon Heavy rocket, transits the Sun during launch from the agency’s Kennedy Space Center in Florida on Aug. 30, 2026. Roman is named after the agency’s first chief astronomer. Roman will survey billions of stars and galaxies with a field of view far larger than Hubble’s, […]",
+        "publishedAt": "2026-08-31T14:10:31Z"
+      },
+      {
+        "id": 39739,
+        "title": "Roman lifts off on a mission to survey the infrared sky",
+        "url": "https://www.esa.int/ESA_Multimedia/Images/2026/08/Roman_lifts_off_on_a_mission_to_survey_the_infrared_sky",
+        "imageUrl": "https://www.esa.int/var/esa/storage/images/esa_multimedia/images/2026/08/roman_lifts_off_on_a_mission_to_survey_the_infrared_sky/27439669-7-eng-GB/Roman_lifts_off_on_a_mission_to_survey_the_infrared_sky_card_full.jpg",
+        "newsSite": "ESA",
+        "summary": "NASA’s Nancy Grace Roman Space Telescope lifted off on a SpaceX Falcon Heavy rocket from NASA’s Kennedy Space Center in Florida, USA, at 07:26 EDT / 12:26 BST/ 13:26 CEST on 30 August 2026. With the successful launch, Roman began its mission to survey the sky in visible to near-infrared light to help reveal the nature of dark energy and dark matter. The telescope will also investigate the true diversity of exoplanets in our galaxy.",
+        "publishedAt": "2026-08-31T07:00:00Z"
+      },
+      {
+        "id": 39730,
+        "title": "NASA’s Dark Universe-Seeking Nancy Grace Roman Space Telescope Launches",
+        "url": "https://www.nasa.gov/news-release/nasas-dark-universe-seeking-nancy-grace-roman-space-telescope-launches/",
+        "imageUrl": "https://images-assets.nasa.gov/image/NHQ20260830_admin_0002/NHQ20260830_admin_0002~large.jpg",
+        "newsSite": "NASA",
+        "summary": "Now on a three-month, million-mile journey to its final orbit, NASA’s Nancy Grace Roman Space Telescope will soon reveal the universe’s darkest secrets. The mission launched at 7:26 a.m. EDT Sunday aboard a SpaceX Falcon Heavy rocket from Launch Complex 39A at the agency’s Kennedy Space Center in Florida. Roman pairs a large field of […]",
+        "publishedAt": "2026-08-30T13:18:06Z"
+      }
+    ],
+    "starship": [
+      {
+        "id": 40170,
+        "title": "Starship makes orbit, Flight 15 preps in full swing",
+        "url": "https://www.nasaspaceflight.com/2026/09/starship-14-orbit-flight-15/",
+        "imageUrl": "https://www.nasaspaceflight.com/wp-content/uploads/2026/09/Ship-41-and-Booster-21-Liftoff-for-Flight-14-scaled.jpg",
+        "newsSite": "NASASpaceflight",
+        "summary": "SpaceX made significant strides in the Starship program during Flight 14. Booster 21, despite losing…\r\nThe post Starship makes orbit, Flight 15 preps in full swing appeared first on NASASpaceFlight.com.",
+        "publishedAt": "2026-09-30T15:17:07Z"
+      },
+      {
+        "id": 40152,
+        "title": "Starship Orbits Earth, Returns Early",
+        "url": "https://www.spacescout.info/2026/09/starship-orbits-earth-returns-early/",
+        "imageUrl": "https://i0.wp.com/www.spacescout.info/wp-content/uploads/2026/09/cam-liftoff.jpg",
+        "newsSite": "Space Scout",
+        "summary": "Although technical issues cut the mission short, Starship achieved most of its objectives, including its first deployment of an operational payload into orbit.",
+        "publishedAt": "2026-09-29T15:13:22Z"
+      },
+      {
+        "id": 40135,
+        "title": "Starship returns to Earth; rocket splashes down north of Hawaii after three-hour flight",
+        "url": "https://spaceflightnow.com/2026/09/28/starship-returns-to-earth-rocket-splashes-down-north-of-hawaii-after-three-hour-flight/",
+        "imageUrl": "http://spaceflightnow.com/wp-content/uploads/2026/09/20260928_Starship_Flight-14.jpeg",
+        "newsSite": "Spaceflight Now",
+        "summary": "The Super Heavy first stage booster, generating some 16 million pounds of thrust — twice the power of NASA's Space Launch System moon rocket — rapidly accelerated as it consumed propellant and lost weight, climbing out of the thick lower atmosphere along a southeasterly trajectory.",
+        "publishedAt": "2026-09-28T20:40:02Z"
+      },
+      {
+        "id": 40131,
+        "title": "Starship Achieves Orbit for the First Time",
+        "url": "https://spacepolicyonline.com/news/starship-achieves-orbit-for-the-first-time/",
+        "imageUrl": "https://spacepolicyonline.com/wp-content/uploads/2026/09/IFT14-liftoff-Sep-28-26-300x169.png",
+        "newsSite": "SpacePolicyOnline.com",
+        "summary": "The flight did not go exactly as planned, but SpaceX’s Starship Integrated Flight Test-14 did make it into orbit for the first time today and deployed 26 operational Starlink V3 […]",
+        "publishedAt": "2026-09-28T17:52:11Z"
+      },
+      {
+        "id": 40114,
+        "title": "Live coverage: SpaceX to launch first Starlink V3 satellites to orbit on Starship",
+        "url": "https://spaceflightnow.com/2026/09/28/live-coverage-spacex-to-launch-first-starlink-v3-satellites-to-orbit-on-starship/",
+        "imageUrl": "http://spaceflightnow.com/wp-content/uploads/2026/09/20260927_Starship_Flight-14_sunrise.jpeg",
+        "newsSite": "Spaceflight Now",
+        "summary": "The first planned orbital flight of a Starship-Super Heavy rocket aims to send 26 Starlink Version 3 into low Earth orbit. Liftoff from Pad 2 at Starbase, Texas, is scheduled during a 75-minute window that opens at 7:15 a.m. CDT (8:15 a.m. EDT / 1215 UTC).",
+        "publishedAt": "2026-09-28T00:21:39Z"
+      },
+      {
+        "id": 40112,
+        "title": "Starship Flight 14: SpaceX Attempts Orbit",
+        "url": "https://www.nasaspaceflight.com/2026/09/starship-flight-14-orbit/",
+        "imageUrl": "https://www.nasaspaceflight.com/wp-content/uploads/2026/09/Ship-41-and-Booster-21-During-their-WDR-scaled.jpg",
+        "newsSite": "NASASpaceflight",
+        "summary": "After more than a decade of development in many forms, SpaceX’s Starship is slated to…\r\nThe post Starship Flight 14: SpaceX Attempts Orbit appeared first on NASASpaceFlight.com.",
+        "publishedAt": "2026-09-27T16:59:56Z"
+      },
+      {
+        "id": 40108,
+        "title": "Flight 14 waits on approval as a near-term manifest sketches Starship’s next steps",
+        "url": "https://www.nasaspaceflight.com/2026/09/flight-14-starships-forward-path/",
+        "imageUrl": "https://www.nasaspaceflight.com/wp-content/uploads/2026/09/NSF-2026-09-26-04-55-29-205.jpg",
+        "newsSite": "NASASpaceflight",
+        "summary": "With Flight 14 being Starship’s first intended orbital mission, a near-term manifest is already pointing…\r\nThe post Flight 14 waits on approval as a near-term manifest sketches Starship’s next steps appeared first on NASASpaceFlight.com.",
+        "publishedAt": "2026-09-26T04:01:59Z"
+      },
+      {
+        "id": 40067,
+        "title": "SpaceX stack Starship and Super Heavy for first orbital flight",
+        "url": "https://spaceflightnow.com/2026/09/23/spacex-stack-starship-and-super-heavy-for-first-orbital-flight/",
+        "imageUrl": "http://spaceflightnow.com/wp-content/uploads/2026/09/20260923_Starship_Flight-14_stacked.jpg",
+        "newsSite": "Spaceflight Now",
+        "summary": "The inclusion of the upper stage, tail number Ship 41, comes ahead of a probable fueling demonstration planned in the days leading up to a launch attempt. Starship Flight 14 is scheduled for no earlier than Sept. 28, pending approval from the Federal Aviation Administration.",
+        "publishedAt": "2026-09-23T21:47:00Z"
+      }
+    ]
   }
 }

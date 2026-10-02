@@ -1,5 +1,5 @@
 /**
- * Fetches JWST + Roman trajectories and the Sun vector from JPL Horizons,
+ * Fetches JWST, Roman and Euclid trajectories and the Sun vector from JPL Horizons,
  * and writes public/data/telescopes.json.
  *
  * Runs in CI (GitHub Actions), never in the browser: Horizons has no CORS headers
@@ -34,9 +34,10 @@ async function main() {
   const now = new Date();
 
   // --- Trajectory arcs -------------------------------------------------------
-  // JWST: 10 months back + 3 forward shows a full ~6-month halo loop and where
-  // it is heading. Roman: from launch to wherever its short arc currently ends.
-  const [jwstArc, romanArc, sunArc] = await Promise.all([
+  // JWST and Euclid: 10 months back + 3 forward shows a full ~6-month halo
+  // loop and where each is heading. Roman: from launch to wherever its short
+  // arc currently ends.
+  const [jwstArc, romanArc, euclidArc, sunArc] = await Promise.all([
     vectors(BODIES.jwst.id, {
       start: new Date(now.getTime() - 300 * DAY),
       stop: new Date(now.getTime() + 90 * DAY),
@@ -47,6 +48,11 @@ async function main() {
       stop: new Date(now.getTime() + 120 * DAY),
       step: '1d',
     }),
+    vectors(BODIES.euclid.id, {
+      start: new Date(now.getTime() - 300 * DAY),
+      stop: new Date(now.getTime() + 90 * DAY),
+      step: '5d',
+    }),
     vectors(BODIES.sun.id, {
       start: new Date(now.getTime() - 300 * DAY),
       stop: new Date(now.getTime() + 90 * DAY),
@@ -55,9 +61,10 @@ async function main() {
   ]);
 
   // --- Current positions -----------------------------------------------------
-  const [jwstNow, romanNow, sunNow] = await Promise.all([
+  const [jwstNow, romanNow, euclidNow, sunNow] = await Promise.all([
     currentPosition(BODIES.jwst.id),
     currentPosition(BODIES.roman.id),
+    currentPosition(BODIES.euclid.id),
     currentPosition(BODIES.sun.id),
   ]);
 
@@ -100,6 +107,16 @@ async function main() {
         // Surfaced so the UI can warn instead of silently drawing a stale arc.
         arcClamped: romanArc.clamped,
       },
+      euclid: {
+        label: BODIES.euclid.label,
+        naifId: BODIES.euclid.id,
+        position: euclidNow,
+        rangeFromEarth: magnitude(euclidNow),
+        rangeFromL2: toL2(euclidNow),
+        phase: 'operational',
+        arc: euclidArc.points,
+        coverage: euclidArc.coverage,
+      },
     },
     sunArc: sunArc.points,
   };
@@ -112,6 +129,7 @@ async function main() {
     `  JWST  ${(jwstRange / 1e6).toFixed(4)}M km from Earth, ${(toL2(jwstNow) / 1e3).toFixed(0)}k km from L2, ${jwstArc.points.length} arc pts\n` +
     `  Roman ${(romanRange / 1e6).toFixed(4)}M km from Earth, ${(toL2(romanNow) / 1e3).toFixed(0)}k km from L2, ${romanArc.points.length} arc pts` +
     (romanArc.clamped ? ' (arc clamped to available coverage)' : '') + '\n' +
+    `  Euclid ${(magnitude(euclidNow) / 1e6).toFixed(4)}M km from Earth, ${(toL2(euclidNow) / 1e3).toFixed(0)}k km from L2, ${euclidArc.points.length} arc pts\n` +
     `  L2    ${(l2.distance / 1e6).toFixed(4)}M km`,
   );
 }

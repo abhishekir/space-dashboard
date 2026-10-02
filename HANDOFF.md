@@ -131,6 +131,10 @@ matters and it works, so this is a convenience for local iteration, not a gap.
 step summary, which now reports what each snapshot actually contains, not just step outcomes.
 
 ### 2. Deploy
+*2026-10-02:* the SpaceX fetcher (`fetch-spacex.mjs`, replacing `fetch-starship.mjs`) now makes
+4 LL2 requests per run, 8/hour — still under the unauthenticated cap, but shared runner IPs make
+`LL2_API_KEY` close to required now rather than nice-to-have.
+
 Follow `README.md` § Setup. Needs: a GitHub repo, `npx wrangler pages project create` as
 **Direct Upload**, and the `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` secrets. Add
 `LL2_API_KEY` too — GitHub runners share IPs and 15 req/hour is shared across them.
@@ -185,7 +189,7 @@ clamp kept `arcClamped` true forever. Fixed, and covered by the `romanArrived` c
 - **A daily "what changed" narrative.** Diff consecutive snapshots and have Claude write a
   short summary as another static JSON file. This needs the data committed to git for history —
   currently it is not, deliberately, to avoid repo bloat. Decide that tradeoff before building.
-- **Starship flight history.** `starship.json` already carries `previous` and `outcomes` from
+- **Starship flight history.** Done for all three rockets (2026-10-02): `spacex.json` carries `previous` and `outcomes` from
   LL2; nothing renders them yet. A flight-by-flight outcome strip would be cheap and good.
 - **Deep-link the Starship 3D mode** (`#starship/profile`) so a specific view is shareable.
 
@@ -207,6 +211,10 @@ Do not re-derive these; they cost real API calls to establish.
 | JWST arc coverage | through `2031-Sep-06` |
 | Roman launch | 2026-08-30 11:26:04 UTC, Falcon Heavy, KSC LC-39A |
 | L2 ratio | `0.0100038` × Sun distance, anti-Sun direction |
+| Euclid NAIF id | `-680` (source `Euclid_current`), verified live 2026-10-02 |
+| LL2 SpaceX agency id | `lsp__id=121` |
+| LL2 configs | Falcon 9 Block 5 `164`, Falcon Heavy `161`, Starship V3 `522` (V1 `464`, V2 `527`, generic `528`) |
+| LL2 `__in` filters | **silently ignored** — returns every provider; never use |
 | Starbase Pad 2 | 25.99677 N, -97.15799 W (from LL2) |
 | LL2 rate limit | 15 req/hr unauthenticated, 30 with free key, **CORS disabled** |
 | Cloudflare Pages free builds | 500/month — Git-connected builds only, not Direct Upload |
