@@ -31,10 +31,15 @@ function stubHorizons({ notBefore, notAfter }) {
     const body = (b) => ({ ok: true, status: 200, text: async () => b });
     // Horizons judges the window at the resolution it was given: a date-only
     // START_TIME means midnight, which is what makes the launch-day case bite.
-    if (new Date(`${s}T00:00:00Z`) < parseHz(notBefore)) {
+    // Minute-resolution times arrive quoted, as "'2027-02-16 07:00'".
+    const at = (t) => {
+      const b = t.replace(/'/g, '');
+      return new Date(b.length === 10 ? `${b}T00:00:00Z` : `${b.replace(' ', 'T')}:00Z`);
+    };
+    if (at(s) < parseHz(notBefore)) {
       return body(`No ephemeris for target "x" prior to A.D. ${notBefore} TDB`);
     }
-    if (new Date(`${e}T00:00:00Z`) > parseHz(notAfter)) {
+    if (at(e) > parseHz(notAfter)) {
       return body(`No ephemeris for target "x" after A.D. ${notAfter} TDB`);
     }
     return body('$$SOE\n2461284.5, A.D. 2026-Sep-01 00:00:00.0000, 1.0E+05, 2.0E+05, 3.0E+05,\n$$EOE');
@@ -82,13 +87,27 @@ const cases = [
   },
 ];
 
+// Hubble's arc is requested at minute resolution, and its ephemeris really did
+// end 2027-Feb-16 07:27:50 when this was written. A request running past that
+// must clamp to the minute, not to a day, or a low orbit loses most of a day.
+cases.push({
+  name: 'Hubble at minute resolution — end clamps inside the same day',
+  window: { notBefore: '1990-APR-25 00:00:00.0000', notAfter: '2027-FEB-16 07:27:50.3077' },
+  request: {
+    start: new Date('2027-02-15T22:00:00Z'), stop: new Date('2027-02-16T23:00:00Z'),
+    step: '2m', precise: true,
+  },
+  expect: { clamped: true, clampedStart: false, clampedEnd: true, notAfter: '2027-Feb-16 07:27:50' },
+  lastWindow: "'2027-02-15 22:00'..'2027-02-16 07:26'",
+});
+
 let failures = 0;
 
 for (const c of cases) {
   const state = stubHorizons(c.window);
   let got;
   try {
-    got = await vectors('-211', ROMAN_REQUEST);
+    got = await vectors('-211', c.request ?? ROMAN_REQUEST);
   } catch (err) {
     console.error(`✗ ${c.name}\n    threw: ${err.message}`);
     failures += 1;
@@ -104,6 +123,10 @@ for (const c of cases) {
   };
 
   const bad = Object.entries(c.expect).filter(([k, v]) => actual[k] !== v);
+  if (c.lastWindow && state.windows.at(-1) !== c.lastWindow) {
+    bad.push(['lastWindow', c.lastWindow]);
+    actual.lastWindow = state.windows.at(-1);
+  }
 
   // Every retry must narrow the window. Identical consecutive requests are the
   // exact signature of the bug this file exists to catch.

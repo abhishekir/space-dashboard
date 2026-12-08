@@ -19,9 +19,22 @@ const FEEDS = {
   jwst: ['James Webb', 'JWST'],
   roman: ['Nancy Grace Roman', 'Roman Space Telescope'],
   euclid: ['Euclid telescope', 'Euclid ESA'],
+  hubble: ['Hubble'],
+  chandra: ['Chandra X-ray', 'Chandra Observatory'],
+  tess: ['TESS', 'Transiting Exoplanet Survey Satellite'],
+  fermi: ['Fermi Gamma-ray', 'Fermi telescope'],
   falcon9: ['Falcon 9'],
   falconheavy: ['Falcon Heavy'],
   starship: ['Starship'],
+};
+
+/**
+ * SNAPI's search matches word prefixes, so "TESS" also returns "Tessera" and
+ * friends. A feed listed here keeps only articles whose title or summary
+ * matches its pattern as a whole word.
+ */
+const MUST_MATCH = {
+  tess: /\bTESS\b|Transiting Exoplanet Survey/,
 };
 
 async function search(term, limit = 8) {
@@ -53,6 +66,7 @@ async function main() {
       .flat()
       .map(shape)
       .filter((a) => (seen.has(a.id) ? false : seen.add(a.id)))
+      .filter((a) => !MUST_MATCH[key] || MUST_MATCH[key].test(`${a.title} ${a.summary}`))
       .sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt))
       .slice(0, 10);
   }
