@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 /**
- * Spacecraft models for the L2 scene, built in metres from published
+ * Spacecraft models for the L2 telescopes, built in metres from published
  * dimensions and simplified to what reads at this size.
  *
  * Both share one body frame, so one rotation puts either into a real attitude:
@@ -14,16 +14,18 @@ import * as THREE from 'three';
  * Roll about the Sun line is: the real attitude depends on the current target,
  * which no public feed provides. `orientToSun` picks a fixed, stated one.
  *
- * One shared metres-to-units scale, so the two are drawn at their true size
- * relative to each other — and both, like Earth, vastly larger than true scale
- * relative to the distances (the location cards say so).
+ * Scene units per metre, shared by every telescope model on the page (the
+ * Earth-orbit ones in orbitModels.js too), so all seven are drawn at their true
+ * size relative to each other — and all vastly larger than true scale relative
+ * to the distances; the location cards state the factor. The scene is
+ * 1 unit = 1,000 km, so 0.006 units/metre is 6,000x life size.
  */
-export const CRAFT_SCALE = 0.05;
+export const CRAFT_SCALE = 0.006;
 
 const std = (o) => new THREE.MeshStandardMaterial(o);
 
 /** Cylinder from a to b (metres), for struts and booms. */
-function strut(a, b, radius, material) {
+export function strut(a, b, radius, material) {
   const d = new THREE.Vector3().subVectors(b, a);
   const m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, d.length(), 10), material);
   m.position.copy(a).addScaledVector(d, 0.5);
@@ -32,7 +34,7 @@ function strut(a, b, radius, material) {
 }
 
 /** Shallow parabolic dish, opening toward +Y. */
-function dish(radius, depth, material) {
+export function dish(radius, depth, material) {
   const pts = [];
   for (let k = 0; k <= 12; k++) {
     const r = (k / 12) * radius;

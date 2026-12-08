@@ -212,6 +212,12 @@ Do not re-derive these; they cost real API calls to establish.
 | Roman launch | 2026-08-30 11:26:04 UTC, Falcon Heavy, KSC LC-39A |
 | L2 ratio | `0.0100038` × Sun distance, anti-Sun direction |
 | Euclid NAIF id | `-680` (source `Euclid_current`), verified live 2026-10-02 |
+| Hubble NAIF id | `-48` (source `hst`); ephemeris ended `2027-Feb-16 07:27:50 TDB` as of 2026-12-08 — **moves** |
+| Chandra NAIF id | `-151` (source `chandra_merged`); ended `2027-Jun-02 12:01:09 TDB` as of 2026-12-08 |
+| TESS NAIF id | `-95` (source `TESS_merged`); no end within 2027 |
+| Fermi | **not in Horizons**. CelesTrak NORAD `33053` ("FGRST (GLAST)"); Hubble is NORAD `20580` |
+| TLE frame check | Hubble TLE vs Horizons `-48`: 0.3 km over 4 h, 2026-12-08 (after the TDB fix) |
+| Measured orbits, 2026-12-08 | Hubble 93.9 min, 470–475 km alt; Fermi 94.3 min; Chandra 63.5 h; TESS ~12.8 d |
 | LL2 SpaceX agency id | `lsp__id=121` |
 | LL2 configs | Falcon 9 Block 5 `164`, Falcon Heavy `161`, Starship V3 `522` (V1 `464`, V2 `527`, generic `528`) |
 | LL2 `__in` filters | **silently ignored** — returns every provider; never use |
@@ -225,6 +231,37 @@ As of the 2026-09-20 snapshot: JWST 1.2166M km from Earth (422k km from L2), Rom
 nearly the same range from Earth right now, in completely different directions.
 
 ---
+
+## 2026-12-08 — Earth-orbit telescopes added
+
+Hubble, Chandra, TESS and Fermi have tabs and a new `OrbitScene` (Earth at true size, craft
+moving live along their ephemerides). Verified live against Horizons and CelesTrak from a
+machine with network access; build and `npm run shots` pass on both live and seed data.
+Found on the way and fixed: Horizons TDB timestamps (525 km in LEO), CelesTrak's 500-with-body.
+Not yet run in CI: the first Actions run should show four rows in the "earth orbiter" table of
+the step summary, and Fermi's `elements … old` should stay under a day.
+
+## 2026-12-08 — Click-to-select and time-lapse
+
+Clicking a telescope in the L2 or Earth-orbit scene selects its tab and flies there; hovering an
+untagged craft in the L2 scene shows its name. The Earth-orbit scene has a **Speed up time**
+control (100× / 1,000× / 10,000×) driven by a 16-day look-ahead the fetcher now adds to each
+Earth orbiter; tiles say "at the time shown" while it runs. Verified in the browser on live data
+(toggle, speeds, loop readout, return to real time, picking in both scenes, 414 px layout).
+The control is disabled on seed data, which has no look-ahead. Look-ahead adds roughly
+10,000 points to `telescopes.json` per run. Not done: a time-lapse for the L2 scene.
+
+## 2026-12-08 — One scene for all seven telescopes
+
+`L2Scene` and `OrbitScene` are merged into `SpaceScene`: one continuous zoom from a Hubble
+close-up out past L2, an **All orbits** button, tags on every craft with screen-space
+declutter, L2 telescopes moving by the scene clock (so the time-lapse covers them, and their
+distance tiles are live). Earth is true size with a 10 px minimum on screen; the old L2 view's
+~9× Earth is gone because it swallowed the low orbits. Fixed on the way: the sky never actually
+followed the camera (`matrixAutoUpdate` off on the group being moved), labels lagged the camera
+by a frame, normal-blended gradient trails drew dark stripes over Earth, fixed-size dashes
+shimmered, the camera was left behind when the time-lapse switched off, and the camera could
+pass into models and through Earth. Verified in the browser and `npm run shots`.
 
 ## Open decisions for the user
 

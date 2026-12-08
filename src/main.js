@@ -1,6 +1,7 @@
 import './styles.css';
-import { L2Scene, EARTH_EXAGGERATION } from './scene/L2Scene.js';
+import { SpaceScene, BODIES, EARTH_MIN_PX } from './scene/SpaceScene.js';
 import { RocketScene } from './scene/RocketScene.js';
+import { ORBIT_CRAFT_EXAGGERATION } from './scene/orbitModels.js';
 
 /* ================================================================== *
  * Data
@@ -109,6 +110,50 @@ function renderFeed(container, items, emptyMessage) {
  * Panel renderers
  * ================================================================== */
 
+/**
+ * What the 3D view enlarges, for every telescope's location card (invariant 6).
+ * Both figures come from the scene's own constants, so they can't drift.
+ */
+const SCALE_NOTE = `In the 3D view Earth is drawn at true size, enlarged only when you zoom out so far that it `
+  + `would be under ${EARTH_MIN_PX * 2} pixels across. All seven telescopes are simplified models about `
+  + `${nf(Math.round(ORBIT_CRAFT_EXAGGERATION / 1000) * 1000)}× life size, at one shared scale, so they are true to `
+  + `each other; from farther out a fixed-size marker shows where each is.`;
+
+/** Write a stat tile's value and sub line in place. */
+function setTile(tile, value, unit, sub) {
+  tile.querySelector('.stat-value').innerHTML = `${value}${unit ? `<span class="unit">${unit}</span>` : ''}`;
+  // statTile() omits the sub line when it starts empty.
+  (tile.querySelector('.stat-sub') ?? tile.appendChild(el('div', 'stat-sub'))).textContent = sub;
+}
+
+/**
+ * Live tiles for the L2 telescopes. The scene moves them along their
+ * ephemerides by its clock like the Earth orbiters, so in a time-lapse the
+ * snapshot's figures would describe a different moment from the one drawn.
+ */
+const l2Tiles = {};
+
+function tickL2Tiles() {
+  const l2 = space?.l2Km();
+  const when = space?.rate === 1 ? 'now' : 'at the time shown';
+  for (const [key, t] of Object.entries(l2Tiles)) {
+    const p = space?.positionKm(key);
+    if (!p) continue; // outside the arc: the snapshot's own figures stay up
+    const r = p.length();
+    const e = distance(r);
+    setTile(t.earth, e.value, e.unit, `${nf(r * MILES_PER_KM / 1e6, 3)} million miles, ${when}`);
+    if (t.offset && l2) {
+      const o = distance(p.distanceTo(l2));
+      setTile(t.offset, o.value, o.unit, t.offsetSub);
+    }
+    if (t.toGo && l2) {
+      const g = distance(Math.max(0, l2.length() - r));
+      setTile(t.toGo, g.value, g.unit, `Radial, to the L2 distance, ${when}`);
+    }
+    if (t.light) setTile(t.light, nf(r / 299792.458, 2), 's', `One way, at c, ${when}`);
+  }
+}
+
 function renderJWST(tele, news) {
   const b = tele?.bodies?.jwst;
   const stats = document.getElementById('jwst-stats');
@@ -118,29 +163,30 @@ function renderJWST(tele, news) {
   const earth = distance(b.rangeFromEarth);
   const l2 = distance(b.rangeFromL2);
 
-  stats.append(statTile({
-    label: 'Distance from Earth', value: earth.value, unit: earth.unit,
-    sub: `${nf(b.rangeFromEarth * MILES_PER_KM / 1e6, 3)} million miles`,
-  }));
-  stats.append(statTile({
-    label: 'Offset from L2', value: l2.value, unit: l2.unit,
-    sub: 'Halo radius — Webb orbits L2, it does not sit on it',
-  }));
-  stats.append(statTile({
-    label: 'Light delay to Earth', value: nf(b.rangeFromEarth / 299792.458, 2), unit: 's',
-    sub: 'One way, at c',
-  }));
+  const offsetSub = 'Halo radius — Webb orbits L2, it does not sit on it';
+  const tiles = {
+    earth: statTile({
+      label: 'Distance from Earth', value: earth.value, unit: earth.unit,
+      sub: `${nf(b.rangeFromEarth * MILES_PER_KM / 1e6, 3)} million miles`,
+    }),
+    offset: statTile({ label: 'Offset from L2', value: l2.value, unit: l2.unit, sub: offsetSub }),
+    light: statTile({
+      label: 'Light delay to Earth', value: nf(b.rangeFromEarth / 299792.458, 2), unit: 's',
+      sub: 'One way, at c',
+    }),
+    offsetSub,
+  };
+  stats.append(tiles.earth, tiles.offset, tiles.light);
+  l2Tiles.jwst = tiles;
   stats.append(statTile({
     label: 'Orbit', value: 'L2 halo', unit: '',
     sub: '~6 month period',
   }));
 
   document.getElementById('jwst-location-note').textContent =
-    `Position from JPL Horizons (NAIF ${b.naifId}), ecliptic J2000, geocentric. `
-    + `In the 3D view Earth is drawn about ${Math.round(EARTH_EXAGGERATION)}× oversized and both telescopes are simplified models `
-    + `vastly enlarged, at one shared scale — at true scale they would be far smaller than one pixel. `
-    + `Each holds its required attitude, shield square-on to the Sun; the roll about that line is illustrative. `
-    + `Positions and paths are real.`;
+    `Position from JPL Horizons (NAIF ${b.naifId}), ecliptic J2000, geocentric; the craft moves along that `
+    + `ephemeris by the clock. ${SCALE_NOTE} Webb holds its required attitude, shield square-on to the Sun; `
+    + `the roll about that line is illustrative. Positions and paths are real.`;
 
   kvRows(document.getElementById('jwst-mission'), [
     ['Status', 'Operational — science operations since July 2022'],
@@ -188,25 +234,32 @@ function renderRoman(tele, news) {
   const earth = distance(b.rangeFromEarth);
   const toGo = distance(Math.max(0, (tele.l2?.distance ?? 1.5e6) - b.rangeFromEarth));
 
-  stats.append(statTile({
-    label: 'Distance from Earth', value: earth.value, unit: earth.unit,
-    sub: `${nf(b.rangeFromEarth * MILES_PER_KM / 1e6, 3)} million miles`,
-  }));
-  stats.append(statTile({
+  const second = statTile({
     label: inCruise ? 'Still to travel' : 'Offset from L2',
     value: inCruise ? toGo.value : distance(b.rangeFromL2).value,
     unit: inCruise ? toGo.unit : distance(b.rangeFromL2).unit,
     sub: inCruise ? 'Radial, to the L2 distance' : 'Halo radius',
-  }));
+  });
+  const tiles = {
+    earth: statTile({
+      label: 'Distance from Earth', value: earth.value, unit: earth.unit,
+      sub: `${nf(b.rangeFromEarth * MILES_PER_KM / 1e6, 3)} million miles`,
+    }),
+    [inCruise ? 'toGo' : 'offset']: second,
+    offsetSub: 'Halo radius',
+  };
+  stats.append(tiles.earth, second);
+  l2Tiles.roman = tiles;
   stats.append(statTile({
     label: 'Days since launch',
     value: nf(Math.floor((Date.now() - Date.parse('2026-08-30T11:26:04Z')) / 86400000)),
     unit: 'd', sub: 'Launched 30 Aug 2026, 11:26 UTC',
   }));
-  stats.append(statTile({
+  tiles.light = statTile({
     label: 'Light delay to Earth', value: nf(b.rangeFromEarth / 299792.458, 2), unit: 's',
     sub: 'One way, at c',
-  }));
+  });
+  stats.append(tiles.light);
 
   const note = document.getElementById('roman-location-note');
   const warn = b.arcClamped
@@ -214,7 +267,8 @@ function renderRoman(tele, news) {
       + `so the plotted path ends where the current arc ends (${b.coverage?.notAfter ?? 'see Horizons'}) rather than at L2.`
     : '';
   note.textContent =
-    `Position from JPL Horizons (NAIF ${b.naifId}), ecliptic J2000, geocentric.${warn}`;
+    `Position from JPL Horizons (NAIF ${b.naifId}), ecliptic J2000, geocentric; the craft moves along that `
+    + `ephemeris by the clock.${warn} ${SCALE_NOTE}`;
   note.classList.toggle('is-warn', Boolean(b.arcClamped));
 
   kvRows(document.getElementById('roman-mission'), [
@@ -240,27 +294,30 @@ function renderEuclid(tele, news) {
   else {
     const earth = distance(b.rangeFromEarth);
     const l2 = distance(b.rangeFromL2);
-    stats.append(statTile({
-      label: 'Distance from Earth', value: earth.value, unit: earth.unit,
-      sub: `${nf(b.rangeFromEarth * MILES_PER_KM / 1e6, 3)} million miles`,
-    }));
-    stats.append(statTile({
-      label: 'Offset from L2', value: l2.value, unit: l2.unit,
-      sub: 'Euclid orbits L2, it does not sit on it',
-    }));
-    stats.append(statTile({
-      label: 'Light delay to Earth', value: nf(b.rangeFromEarth / 299792.458, 2), unit: 's',
-      sub: 'One way, at c',
-    }));
+    const offsetSub = 'Euclid orbits L2, it does not sit on it';
+    const tiles = {
+      earth: statTile({
+        label: 'Distance from Earth', value: earth.value, unit: earth.unit,
+        sub: `${nf(b.rangeFromEarth * MILES_PER_KM / 1e6, 3)} million miles`,
+      }),
+      offset: statTile({ label: 'Offset from L2', value: l2.value, unit: l2.unit, sub: offsetSub }),
+      light: statTile({
+        label: 'Light delay to Earth', value: nf(b.rangeFromEarth / 299792.458, 2), unit: 's',
+        sub: 'One way, at c',
+      }),
+      offsetSub,
+    };
+    stats.append(tiles.earth, tiles.offset, tiles.light);
+    l2Tiles.euclid = tiles;
     stats.append(statTile({
       label: 'Days since launch',
       value: nf(Math.floor((Date.now() - Date.parse('2023-07-01T15:12:00Z')) / 86400000)),
       unit: 'd', sub: 'Launched 1 Jul 2023 on a Falcon 9',
     }));
     document.getElementById('euclid-location-note').textContent =
-      `Position from JPL Horizons (NAIF ${b.naifId}), ecliptic J2000, geocentric. `
-      + 'Drawn as a simplified model at the same enlarged scale as the other telescopes, '
-      + 'sunshield square-on to the Sun; the roll about that line is illustrative. Positions and paths are real.';
+      `Position from JPL Horizons (NAIF ${b.naifId}), ecliptic J2000, geocentric; the craft moves along that `
+      + `ephemeris by the clock. ${SCALE_NOTE} Euclid's sunshield is square-on to the Sun; the roll about that `
+      + 'line is illustrative. Positions and paths are real.';
   }
 
   kvRows(document.getElementById('euclid-mission'), [
@@ -275,6 +332,189 @@ function renderEuclid(tele, news) {
 
   renderFeed(document.getElementById('euclid-feed'), news?.feeds?.euclid,
     'No recent articles in the snapshot. The news fetcher populates this on the next CI run.');
+}
+
+/* ================================================================== *
+ * Earth-orbit telescopes
+ *
+ * Hubble, Chandra, TESS and Fermi share one panel template (index.html). The
+ * orbit figures are measured from the fetched ephemeris by the fetcher; the
+ * live distance and speed are read off the 3D scene, which moves each craft
+ * along that ephemeris by the wall clock. Mission facts are published figures.
+ * ================================================================== */
+
+const EARTH_MEAN_RADIUS_KM = 6371;
+
+const ORBITERS = {
+  hubble: {
+    title: 'Hubble Space Telescope',
+    accent: '#f9a8d4', accentDim: '#5c2643',
+    status: 'Operational · low Earth orbit',
+    low: true,
+    lede: 'NASA and ESA\'s 2.4-metre observatory, circling Earth every hour and a half since 1990 — and still the only '
+      + 'large telescope in space that sees in ultraviolet light. Five Space Shuttle servicing missions kept it current; '
+      + 'it now points using a single gyroscope to stretch the life of the rest.',
+    mission: [
+      ['Status', 'Operational — science since 1990; one-gyro pointing mode since June 2024'],
+      ['Operator', 'STScI and NASA Goddard, with ESA'],
+      ['Aperture', '2.4 m primary mirror'],
+      ['Instruments', 'WFC3 · ACS · COS · STIS · Fine Guidance Sensors'],
+      ['Wavelengths', 'About 0.1 – 1.7 µm (ultraviolet through near-infrared)'],
+      ['Servicing', 'Five Space Shuttle servicing missions, 1993 – 2009'],
+      ['Launched', '24 April 1990 · Space Shuttle Discovery (STS-31)'],
+    ],
+    attitude: 'Its solar arrays are turned to the Sun; where the telescope points is illustrative, since no public feed gives it.',
+  },
+  chandra: {
+    title: 'Chandra X-ray Observatory',
+    accent: '#a3e635', accentDim: '#33500f',
+    status: 'Operational · high elliptical Earth orbit',
+    lede: 'NASA\'s flagship X-ray observatory, launched in 1999 and still the sharpest X-ray telescope ever flown. Its '
+      + 'nested mirrors catch X-rays at grazing angles from black holes, exploding stars and the hot gas between galaxies, '
+      + 'from a long ellipse that keeps it above Earth\'s radiation belts for most of each lap.',
+    mission: [
+      ['Status', 'Operational'],
+      ['Operator', 'Smithsonian Astrophysical Observatory\'s Chandra X-ray Center, for NASA Marshall'],
+      ['Mirrors', 'Four nested pairs of grazing-incidence mirrors, 1.2 m across, 10 m focal length'],
+      ['Instruments', 'ACIS · HRC · HETG and LETG transmission gratings'],
+      ['Energy range', '0.1 – 10 keV'],
+      ['Resolution', '0.5 arcseconds — the sharpest of any X-ray telescope'],
+      ['Launched', '23 July 1999 · Space Shuttle Columbia (STS-93)'],
+    ],
+    attitude: 'Its solar arrays are turned to the Sun; where the telescope points is illustrative, since no public feed gives it.',
+  },
+  tess: {
+    title: 'Transiting Exoplanet Survey Satellite',
+    accent: '#fde047', accentDim: '#5c5214',
+    status: 'Operational · lunar-resonant Earth orbit',
+    lede: 'NASA\'s planet hunter. Four wide-field cameras stare at one 24° × 96° strip of sky for about 27 days at a time, '
+      + 'catching the dips in starlight as planets cross bright, nearby stars. Its long orbit is timed against the Moon\'s, '
+      + 'which keeps it stable for decades without fuel-hungry corrections.',
+    mission: [
+      ['Status', 'Operational — extended mission'],
+      ['Operator', 'MIT, for NASA Goddard'],
+      ['Cameras', 'Four, each with a 10.5 cm aperture and a 24° × 24° field'],
+      ['Field of view', '24° × 96° combined, one sky sector at a time'],
+      ['Wavelengths', '0.6 – 1.0 µm (red through near-infrared)'],
+      ['Launched', '18 April 2018 · Falcon 9 from Cape Canaveral SLC-40'],
+    ],
+    attitude: 'Its solar arrays are turned to the Sun; where the cameras point is illustrative, since no public feed gives it.',
+  },
+  fermi: {
+    title: 'Fermi Gamma-ray Space Telescope',
+    accent: '#c084fc', accentDim: '#46226b',
+    status: 'Operational · low Earth orbit',
+    low: true,
+    lede: 'NASA\'s gamma-ray observatory, surveying the highest-energy light in the universe. In its normal survey mode '
+      + 'the Large Area Telescope points away from Earth and rocks north and south between orbits, so it sees the whole '
+      + 'sky every three hours, while the Gamma-ray Burst Monitor watches for flashes across everything not blocked by Earth.',
+    mission: [
+      ['Status', 'Operational'],
+      ['Operator', 'NASA Goddard, with the US Department of Energy and partners in France, Germany, Italy, Japan and Sweden'],
+      ['Instruments', 'Large Area Telescope (LAT) · Gamma-ray Burst Monitor (GBM)'],
+      ['Energy range', 'LAT 20 MeV – over 300 GeV · GBM 8 keV – 40 MeV'],
+      ['Sky coverage', 'The whole sky every ~3 hours in survey mode'],
+      ['Launched', '11 June 2008 · Delta II from Cape Canaveral, as GLAST'],
+    ],
+    attitude: 'The LAT is drawn pointing straight away from Earth, as in its survey mode; the rocking between orbits is not shown.',
+  },
+};
+const ORBIT_KEYS = Object.keys(ORBITERS);
+
+/** Instantiate the Earth-orbit panels from the template, ids prefixed per telescope. */
+function buildOrbitPanels() {
+  const tpl = document.getElementById('orbit-panel');
+  const main = document.getElementById('panels');
+  const before = document.getElementById('rocket-panel');
+  for (const [key, o] of Object.entries(ORBITERS)) {
+    const panel = tpl.content.firstElementChild.cloneNode(true);
+    panel.id = `panel-${key}`;
+    panel.setAttribute('aria-labelledby', `tab-${key}`);
+    panel.style.setProperty('--accent', o.accent);
+    panel.style.setProperty('--accent-dim', o.accentDim);
+    for (const n of panel.querySelectorAll('[data-id]')) n.id = `${key}-${n.dataset.id}`;
+    panel.querySelector('[data-id="status"]').textContent = o.status;
+    panel.querySelector('[data-id="title"]').textContent = o.title;
+    panel.querySelector('[data-id="lede"]').textContent = o.lede;
+    main.insertBefore(panel, before);
+  }
+}
+buildOrbitPanels();
+
+/** Live tiles per telescope, refreshed once a second from the scene. */
+const liveTiles = {};
+
+function hoursMinutes(min) {
+  if (min >= 2 * 1440) return { value: nf(min / 1440, 1), unit: 'days' };
+  if (min >= 120) return { value: nf(min / 60, 1), unit: 'h' };
+  return { value: nf(min, 1), unit: 'min' };
+}
+
+function renderOrbiter(key, tele, news) {
+  const o = ORBITERS[key];
+  const b = tele?.bodies?.[key];
+  const stats = document.getElementById(`${key}-stats`);
+  const note = document.getElementById(`${key}-location-note`);
+  stats.replaceChildren();
+  delete liveTiles[key];
+
+  if (!b?.arc?.length) {
+    stats.append(el('p', 'empty', 'Ephemeris unavailable in this snapshot.'));
+    note.textContent = '';
+  } else {
+    const live = statTile({ label: o.low ? 'Altitude' : 'Distance from Earth', value: '—', unit: '', sub: '' });
+    const speed = statTile({ label: 'Speed', value: '—', unit: '', sub: 'Relative to Earth\'s centre' });
+    stats.append(live, speed);
+    liveTiles[key] = { live, speed, end: b.arc.at(-1).t };
+
+    const f = b.orbit;
+    if (f) {
+      const p = hoursMinutes(f.periodMinutes);
+      stats.append(statTile({ label: 'Orbital period', value: p.value, unit: p.unit, sub: 'Measured from the ephemeris' }));
+      const lo = distance(f.perigeeKm - EARTH_MEAN_RADIUS_KM);
+      const hi = distance(f.apogeeKm - EARTH_MEAN_RADIUS_KM);
+      stats.append(statTile({
+        label: 'Perigee · apogee', value: `${lo.value}–${hi.value}`, unit: hi.unit === lo.unit ? hi.unit : `${lo.unit} – ${hi.unit}`,
+        sub: 'Lowest and highest altitude this orbit',
+      }));
+      stats.append(statTile({
+        label: 'Inclination', value: nf(f.inclinationDeg, 1), unit: '°', sub: 'To Earth\'s equator',
+      }));
+    }
+
+    const source = b.source === 'celestrak'
+      ? `Propagated with SGP4 from CelesTrak orbital elements (NORAD ${b.noradId}, epoch ${utc(b.elementsEpoch)}) — `
+        + 'JPL Horizons does not carry Fermi — and converted to ecliptic J2000, geocentric.'
+      : `Position from JPL Horizons (NAIF ${b.naifId}), ecliptic J2000, geocentric.`;
+    note.textContent = `${source} The craft moves along that ephemeris by the clock in the 3D view. `
+      + `${SCALE_NOTE} ${o.attitude} Altitudes are above a 6,371 km mean Earth radius.`;
+  }
+
+  kvRows(document.getElementById(`${key}-mission`), o.mission);
+  renderFeed(document.getElementById(`${key}-feed`), news?.feeds?.[key],
+    'No recent articles in the snapshot. The news fetcher populates this on the next CI run.');
+}
+
+/** Refresh the live distance and speed tiles from the scene's current positions. */
+function tickOrbiters() {
+  for (const [key, t] of Object.entries(liveTiles)) {
+    const p = space?.positionKm(key);
+    const set = setTile;
+    if (!p) {
+      // Outside the fetched window: say so rather than extrapolate.
+      set(t.live, '—', '', `No ephemeris past ${utc(t.end)} in this snapshot`);
+      set(t.speed, '—', '', 'Resumes when the snapshot refreshes');
+      continue;
+    }
+    const r = p.length();
+    const d = distance(ORBITERS[key].low ? r - EARTH_MEAN_RADIUS_KM : r);
+    const when = space.rate === 1 ? 'now' : 'at the time shown';
+    set(t.live, d.value, d.unit, ORBITERS[key].low
+      ? `Above mean sea level, ${when}`
+      : `From Earth's centre, ${when} · ${nf(r / 384400 * 100, 0)}% of the Moon's distance`);
+    const s = space.speedKms(key);
+    if (s != null) set(t.speed, nf(s, 2), 'km/s', `${nf(s * 3600, 0)} km/h, relative to Earth's centre`);
+  }
 }
 
 /* ================================================================== *
@@ -327,8 +567,10 @@ const ROCKETS = {
 };
 const ROCKET_KEYS = Object.keys(ROCKETS);
 const TELESCOPES = ['jwst', 'roman', 'euclid'];
-const TABS = [...TELESCOPES, ...ROCKET_KEYS];
+const TABS = [...TELESCOPES, ...ORBIT_KEYS, ...ROCKET_KEYS];
 const isRocket = (tab) => ROCKET_KEYS.includes(tab);
+/** Every telescope tab shows the one shared scene; the rockets have their own. */
+const isSpace = (tab) => TELESCOPES.includes(tab) || ORBIT_KEYS.includes(tab);
 
 /** Instantiate the rocket panels from the template, ids prefixed per rocket. */
 function buildRocketPanels() {
@@ -574,10 +816,10 @@ function startCountdown(key, netIso, statusName) {
  * Boot
  * ================================================================== */
 
-const canvasL2 = document.getElementById('stage-l2');
+const canvasSpace = document.getElementById('stage-space');
 const canvasShip = document.getElementById('stage-starship');
 
-let l2Scene = null;
+let space = null;
 let shipScene = null;
 let spacex = null;
 let activeTab = 'jwst';
@@ -590,6 +832,99 @@ function showRocket(key) {
   shipScene.setVehicle(key, spacex?.rockets?.[key] ?? null, { accent: ROCKETS[key].accent });
   $(key, 'view-note').textContent = viewNote(key, viewMode);
 }
+
+/* ---------------------------- Time-lapse ---------------------------- */
+
+/*
+ * Plays every telescope forward on one shared clock, along the same
+ * ephemerides the real-time view uses (the fetcher's 16-day look-ahead for the
+ * Earth orbiters, months of arc at L2), and loops back to now at the end. Off
+ * again, everything snaps back to its real-time position.
+ */
+const tl = {
+  root: document.getElementById('timelapse'),
+  all: document.getElementById('tl-all'),
+  allLabel: document.getElementById('tl-all-label'),
+  toggle: document.getElementById('tl-toggle'),
+  label: document.getElementById('tl-label'),
+  speeds: document.getElementById('tl-speeds'),
+  clock: document.getElementById('tl-clock'),
+  rate: 1000,
+  on: false,
+  shownAt: 0,
+};
+
+function setTimeLapse(on) {
+  if (!space) return;
+  if (on && !space.setTimeScale(tl.rate)) {
+    tl.toggle.disabled = true;
+    tl.clock.textContent = 'No ephemeris ahead in this snapshot to play forward';
+    return;
+  }
+  if (!on) space.setTimeScale(1);
+  tl.on = on;
+  tl.toggle.setAttribute('aria-pressed', String(on));
+  tl.label.textContent = on ? 'Back to real time' : 'Speed up time';
+  tl.speeds.hidden = !on;
+  tickTimeLapse(true);
+  tickOrbiters();
+  tickL2Tiles();
+}
+
+function durationText(ms) {
+  const h = Math.floor(ms / 3600000);
+  const d = Math.floor(h / 24);
+  return d ? `${d} d ${h % 24} h` : `${h} h ${Math.floor(ms / 60000) % 60} min`;
+}
+
+/** Clock readout under the toggle; throttled, it runs from the render loop. */
+function tickTimeLapse(force = false) {
+  const nowMs = performance.now();
+  if (!force && nowMs - tl.shownAt < 120) return;
+  tl.shownAt = nowMs;
+  if (!space || tl.toggle.disabled) return;
+  const sim = space.simNow();
+  if (!tl.on) {
+    tl.clock.textContent = `Real time · ${utc(new Date(sim).toISOString())}`;
+    return;
+  }
+  // Year dropped: the loop is at most ~16 days long, and the full form overflows a phone.
+  const end = utc(new Date(space._lapseEnd).toISOString()).replace(/ \d{4},/, ',');
+  // Phrases are nowrap spans, so a narrow screen breaks between them, not inside one.
+  const ph = (t) => `<span>${t}</span>`;
+  tl.clock.innerHTML = `${ph(`<strong>${utc(new Date(sim).toISOString())}</strong>`)} `
+    + `${ph(`· ${durationText(sim - Date.now())} ahead · ${nf(tl.rate)}×`)}<br>`
+    + `${ph('Predicted positions ·')} ${ph(`loops back to now at ${end}`)}`;
+}
+
+tl.toggle.addEventListener('click', () => setTimeLapse(!tl.on));
+tl.speeds.addEventListener('click', (e) => {
+  const b = e.target.closest('.tl-speed');
+  if (!b) return;
+  tl.rate = Number(b.dataset.rate);
+  for (const x of tl.speeds.querySelectorAll('.tl-speed')) x.classList.toggle('is-active', x === b);
+  if (tl.on) space.setTimeScale(tl.rate);
+  tickTimeLapse(true);
+});
+
+/** The controls belong to the telescope scene, in the selected telescope's colour. */
+function showTimeLapseFor(tab) {
+  tl.root.hidden = !isSpace(tab);
+  if (isSpace(tab)) tl.root.style.setProperty('--accent', `#${BODIES[tab].color.toString(16).padStart(6, '0')}`);
+  syncAllButton();
+}
+
+/** "All orbits" frames the whole neighbourhood; pressed again, back to the selected craft. */
+function syncAllButton() {
+  const out = space?.focus === 'all';
+  tl.all.setAttribute('aria-pressed', String(out));
+  tl.allLabel.textContent = out && isSpace(activeTab) ? `Back to ${BODIES[activeTab].label}` : 'All orbits';
+}
+tl.all.addEventListener('click', () => {
+  if (!space) return;
+  space.applyFocus(space.focus === 'all' ? activeTab : 'all');
+  syncAllButton();
+});
 
 /** `push` adds a history entry so Back returns to the previous tab. */
 function selectTab(tab, { push = false } = {}) {
@@ -610,16 +945,19 @@ function selectTab(tab, { push = false } = {}) {
   }
 
   const rocket = isRocket(tab);
-  canvasL2.hidden = rocket;
+  canvasSpace.hidden = rocket;
   canvasShip.hidden = !rocket;
 
   if (rocket) {
     shipScene?.resize();
     showRocket(tab);
   } else {
-    l2Scene?.resize();
-    l2Scene?.applyFocus(tab);
+    space?.resize();
+    space?.applyFocus(tab);
+    tickOrbiters();
+    tickL2Tiles();
   }
+  showTimeLapseFor(tab);
   if (location.hash !== `#${tab}`) {
     history[push ? 'pushState' : 'replaceState'](null, '', `#${tab}`);
   }
@@ -627,17 +965,34 @@ function selectTab(tab, { push = false } = {}) {
 
 async function boot() {
   // Scenes first so the canvas is never blank while data loads.
-  l2Scene = new L2Scene(canvasL2);
+  space = new SpaceScene(canvasSpace);
   shipScene = new RocketScene(canvasShip);
+  // Click a telescope to open its tab; clicking the one already selected
+  // flies back to it (after zooming out, say).
+  space.onPick = (key) => {
+    if (key === activeTab) space.applyFocus(key);
+    else selectTab(key, { push: true });
+    syncAllButton();
+  };
+  showTimeLapseFor(activeTab);
   // Dev-only handle for inspecting camera and scene state from the console.
-  if (import.meta.env.DEV) window.__deepField = { l2Scene, shipScene };
+  if (import.meta.env.DEV) window.__deepField = { space, shipScene };
 
   let last = performance.now();
   const loop = (now) => {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     if (isRocket(activeTab)) shipScene.render(dt);
-    else l2Scene.render(dt);
+    else {
+      space.render(dt);
+      tickTimeLapse();
+      // Hours pass per second in a time-lapse; the 1 s tile refresh is too slow.
+      if (space.rate !== 1 && now - (tl.tilesAt ?? 0) > 250) {
+        tl.tilesAt = now;
+        tickOrbiters();
+        tickL2Tiles();
+      }
+    }
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
@@ -649,11 +1004,26 @@ async function boot() {
   ]);
   spacex = sx;
 
-  if (tele) l2Scene.setData(tele);
+  if (tele) {
+    space.focus = isSpace(activeTab) ? activeTab : 'jwst';
+    space.setData(tele);
+  }
 
   renderJWST(tele, news);
   renderRoman(tele, news);
   renderEuclid(tele, news);
+  for (const key of ORBIT_KEYS) renderOrbiter(key, tele, news);
+  tickOrbiters();
+  tickL2Tiles();
+  setInterval(() => { tickOrbiters(); tickL2Tiles(); }, 1000);
+  // Snapshots with no future left (an old seed) can't play forward: say so up front.
+  const w = space.lapseWindow();
+  if (!w || w.end - w.start < 2 * 3600000) {
+    tl.toggle.disabled = true;
+    tl.toggle.title = 'This snapshot has no ephemeris ahead to play forward';
+    tl.clock.textContent = 'Time-lapse needs a fresh snapshot';
+  }
+  tickTimeLapse(true);
   for (const stop of stopCountdowns) stop();
   stopCountdowns = ROCKET_KEYS.map((key) => {
     const rocket = spacex?.rockets?.[key];
@@ -677,13 +1047,18 @@ async function boot() {
     text.textContent = 'data unavailable';
     fresh.classList.add('is-stale');
   }
-
-  // A deep link has already run selectTab by now; don't snap the camera back
-  // to Webb under another telescope's panel.
-  l2Scene.applyFocus(TELESCOPES.includes(activeTab) ? activeTab : 'jwst');
 }
 
 /* ---------------------------- Events ---------------------------- */
+
+// Fade the tab row's trailing edge only while some tabs are scrolled out of view.
+const tabRow = document.getElementById('tabs');
+const markTabOverflow = () => {
+  tabRow.classList.toggle('is-overflowing', tabRow.scrollWidth - tabRow.scrollLeft > tabRow.clientWidth + 2);
+};
+window.addEventListener('resize', markTabOverflow);
+tabRow.addEventListener('scroll', markTabOverflow, { passive: true });
+markTabOverflow();
 
 document.getElementById('tabs').addEventListener('click', (e) => {
   const btn = e.target.closest('.tab');

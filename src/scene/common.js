@@ -212,14 +212,25 @@ export function createMilkyWay({ radius = 960 } = {}) {
   return mesh;
 }
 
-/** Starfield + Milky Way, oriented to the real galactic plane in the ecliptic frame. */
+/**
+ * Starfield + Milky Way, oriented to the real galactic plane in the ecliptic frame.
+ *
+ * The galactic rotation sits on an inner group with matrixAutoUpdate off; the
+ * returned outer group is an ordinary one, so callers can move and scale it.
+ * When the rotation was on the returned group itself, `sky.position.copy(...)`
+ * was silently ignored — a scene that meant to keep the sky centred on the
+ * camera didn't, and stars slid with parallax as the view turned.
+ */
 export function createSky({ stars = 14000, radius = 900 } = {}) {
   const sky = new THREE.Group();
+  const oriented = new THREE.Group();
   const field = createStarfield({ count: stars, radius });
   const band = createMilkyWay({ radius: radius * 1.07 });
-  sky.add(band, field);
-  sky.matrixAutoUpdate = false;
-  sky.matrix.copy(GALACTIC_TO_ECLIPTIC);
+  oriented.add(band, field);
+  oriented.matrixAutoUpdate = false;
+  oriented.matrix.copy(GALACTIC_TO_ECLIPTIC);
+  sky.add(oriented);
+  sky.userData.radius = radius;
   sky.userData.material = field.userData.material;
   sky.userData.band = band.material;
   return sky;
@@ -708,7 +719,9 @@ export function renderOverlay(renderer, scene, camera) {
  * platform (ANGLE/D3D caps it at 1px), which is why trajectory ribbons need
  * Line2. `colors` optionally gives a per-vertex gradient.
  */
-export function makeThickLine(points, { color = 0xffffff, colors = null, width = 3, opacity = 1, dashed = false } = {}) {
+export function makeThickLine(points, {
+  color = 0xffffff, colors = null, width = 3, opacity = 1, dashed = false, additive = false,
+} = {}) {
   const flat = [];
   for (const p of points) flat.push(p.x, p.y, p.z);
 
@@ -727,6 +740,15 @@ export function makeThickLine(points, { color = 0xffffff, colors = null, width =
     worldUnits: false,
   };
   if (dashed) { params.dashSize = 0.6; params.gapSize = 0.4; }
+  // Additive for anything faded by colour (gradientColors): a gradient to
+  // black only *fades* if black adds nothing. With normal blending the tail
+  // was an opaque dark line, invisible against space and a dark stripe across
+  // the sunlit Earth.
+  if (additive) {
+    params.blending = THREE.AdditiveBlending;
+    params.transparent = true;
+    params.depthWrite = false;
+  }
   const mat = new LineMaterial(params);
   mat.resolution.set(window.innerWidth, window.innerHeight);
 
@@ -734,6 +756,19 @@ export function makeThickLine(points, { color = 0xffffff, colors = null, width =
   if (dashed) line.computeLineDistances();
   line.userData.material = mat;
   return line;
+}
+
+/**
+ * Re-point an existing thick line at new vertices, for paths that move with the
+ * clock (an orbit drawn around a craft that laps Earth in 95 minutes). Cheaper
+ * than rebuilding the Line2 and keeps its material, so resolution updates hold.
+ */
+export function updateThickLine(line, points, colors = null) {
+  const flat = [];
+  for (const p of points) flat.push(p.x, p.y, p.z);
+  line.geometry.setPositions(flat);
+  if (colors) line.geometry.setColors(colors);
+  if (line.material.dashed) line.computeLineDistances();
 }
 
 /** Fade a trajectory from transparent at its oldest point to full at its newest. */
@@ -757,10 +792,10 @@ export function gradientColors(points, colorFrom, colorTo) {
  * Call `update(t)` each frame with elapsed seconds.
  */
 export function createFlow(points, color, { count = 36, period = 9, size = 7, fadeTail = true } = {}) {
-  const n = points.length;
-  const cum = new Float32Array(n);
+  let n = points.length;
+  let cum = new Float32Array(n);
   for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + points[i].distanceTo(points[i - 1]);
-  const total = cum[n - 1] || 1;
+  let total = cum[n - 1] || 1;
 
   const pos = new Float32Array(count * 3);
   const alpha = new Float32Array(count);
@@ -799,6 +834,16 @@ export function createFlow(points, color, { count = 36, period = 9, size = 7, fa
   pts.frustumCulled = false;
   const tmp = new THREE.Vector3();
   pts.userData.material = mat;
+  // Re-point the sparks at a new path, for a trail that grows with the clock.
+  pts.userData.setPath = (next) => {
+    if (next.length < 2) return;
+    points = next;
+    n = points.length;
+    if (cum.length < n) cum = new Float32Array(n);
+    cum[0] = 0;
+    for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + points[i].distanceTo(points[i - 1]);
+    total = cum[n - 1] || 1;
+  };
   pts.userData.update = (t) => {
     for (let k = 0; k < count; k++) {
       const f = ((t / period) + k / count) % 1;
@@ -949,4 +994,75 @@ export function createComposer(renderer, scene, camera, { strength = 0.85, radiu
   composer.addPass(new OutputPass());
   composer.userData = { bloom };
   return composer;
+}
+
+/* ------------------------------------------------------------------ *
+ * Picking
+ * ------------------------------------------------------------------ */
+
+/**
+ * Click-to-select for spacecraft markers, tested in screen space.
+ *
+ * Raycasting the models doesn't work at the zoom levels people actually use:
+ * zoomed out to see every orbit, a telescope is a few pixels or less, so a
+ * mesh hit is nearly impossible. Instead each candidate is projected to the
+ * screen and the nearest one within a pixel radius wins — the larger of a
+ * fixed hit radius and the model's own projected size, so a close-up model is
+ * clickable across its whole body.
+ *
+ * A click is a press and release that barely moved; anything longer is an
+ * orbit drag for OrbitControls and selects nothing. Hovering a candidate shows
+ * the pointer cursor.
+ *
+ * @param {() => Array<{key:string, pos:THREE.Vector3, radius?:number, hidden?:boolean}>} candidates
+ * @param {(key:string) => void} onPick
+ */
+export function attachPicking(canvas, camera, candidates, onPick, { hitPx = 26, onHover = null } = {}) {
+  const v = new THREE.Vector3();
+  const pick = (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const halfH = rect.height / 2;
+    const tanHalf = Math.tan((camera.fov * Math.PI) / 360);
+    let best = null;
+    let bestD = Infinity;
+    for (const c of candidates()) {
+      if (c.hidden) continue;
+      v.copy(c.pos).project(camera);
+      if (v.z < -1 || v.z > 1) continue; // behind the camera or past far
+      const sx = (v.x + 1) / 2 * rect.width;
+      const sy = (1 - v.y) / 2 * rect.height;
+      const d = Math.hypot(sx - mx, sy - my);
+      const dist = camera.position.distanceTo(c.pos);
+      const modelPx = c.radius ? (c.radius / (dist * tanHalf)) * halfH : 0;
+      if (d <= Math.max(hitPx, modelPx) && d < bestD) { best = c.key; bestD = d; }
+    }
+    return best;
+  };
+
+  let down = null;
+  canvas.addEventListener('pointerdown', (e) => {
+    down = { x: e.clientX, y: e.clientY, t: performance.now() };
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    if (!down) return;
+    const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+    const quick = performance.now() - down.t < 600;
+    down = null;
+    if (moved > 6 || !quick) return;
+    const key = pick(e);
+    if (key) onPick(key);
+  });
+  // onHover gets the key under the pointer, or null, only when it changes.
+  let hovered = null;
+  const hover = (key) => {
+    canvas.style.cursor = key ? 'pointer' : '';
+    if (key !== hovered) { hovered = key; onHover?.(key); }
+  };
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.buttons) return; // dragging
+    hover(pick(e));
+  });
+  canvas.addEventListener('pointerleave', () => hover(null));
 }

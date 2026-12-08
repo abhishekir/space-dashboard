@@ -1,11 +1,25 @@
 # Deep Field
 
-A live 3D dashboard for three space programmes: the **James Webb Space Telescope**, the
-**Nancy Grace Roman Space Telescope**, and **SpaceX Starship**. One tab each, with current
-location, current mission and latest data, over a real-time WebGL scene.
+A live 3D dashboard for space telescopes and SpaceX's rockets: **JWST**, **Roman** and **Euclid**
+at Sun–Earth L2; **Hubble**, **Chandra**, **TESS** and **Fermi** in Earth orbit; and **Falcon 9**,
+**Falcon Heavy** and **Starship**. One tab each, with current location, current mission and
+latest data, over a real-time WebGL scene.
 
-Positions are real. Webb and Roman are drawn where JPL Horizons says they are, on their
-actual trajectories, in Ecliptic J2000 geocentric coordinates.
+Positions are real. Every telescope is drawn where JPL Horizons says it is, on its actual
+trajectory, in Ecliptic J2000 geocentric coordinates — except Fermi, which Horizons does not
+carry; its position is propagated from CelesTrak orbital elements and converted into the same
+frame. The Earth-orbiting telescopes move along their ephemerides by the wall clock: Hubble laps
+the planet every ~95 minutes, so a position frozen at fetch time would be wrong within minutes.
+
+All seven telescopes share one 3D view: zoom out from a close-up of Hubble past the Moon's
+distance to Webb, Roman and Euclid around L2, or press **All orbits** to jump there. Every
+telescope carries a name tag; click one to switch to its tab and fly to it. **Speed up time**
+runs the clock at 100×, 1,000× or 10,000× along each craft's predicted ephemeris (16 days ahead
+for the Earth orbiters, fetched with the rest of the data, never extrapolated), looping back to
+now at the end; toggle it off to snap back to real-time positions.
+
+Earth is drawn at true size, enlarged only when zoomed out so far it would shrink below a few
+pixels; the telescopes are models about 6,000× life size at one shared scale.
 
 ---
 
@@ -18,6 +32,7 @@ This is not a stylistic preference — every upstream source forbids the alterna
 | Source | Why it can't be called from the page |
 |---|---|
 | JPL Horizons | No CORS headers. A browser `fetch` fails outright. |
+| CelesTrak | Asks clients not to re-download unchanged elements more than every two hours. One CI fetch per run, not one per visitor. |
 | Launch Library 2 | CORS disabled, **and** 15 requests/hour per IP (30 with a free key). A few dozen visitors would exhaust the quota. |
 | Spaceflight News API | CORS works, but there's no reason for every visitor to re-fetch the same articles. |
 
@@ -86,7 +101,8 @@ renders correctly on first clone with no network access. To pull fresh data:
 
 ```bash
 npm run fetch:all              # all three sources
-npm run fetch:telescopes       # JPL Horizons only
+npm run fetch:telescopes       # JPL Horizons + CelesTrak (Fermi)
+npm run check:tle              # live check: TLE→ecliptic conversion vs Horizons, via Hubble
 LL2_DEV=1 npm run fetch:spacex     # LL2 dev mirror: no rate limit, stale data
 npm run seed                   # regenerate the committed telescope seed
 npm run fetch:spacex -- --seed # recapture the SpaceX seed (4 production LL2 requests)
@@ -115,6 +131,16 @@ it, and the UI surfaces a warning when the plotted path had to be truncated.
 Verified by checking that the Sun's geocentric Z stays near zero (~-9,000 km out of 1.5×10⁸).
 Everything — spacecraft, Sun, the computed L2 point — is fetched in that one frame. Mixing
 frames here produces a plot that looks plausible and is wrong.
+
+**Horizons stamps rows in TDB, which runs ~69 s ahead of UTC.** At L2 that is a few km. In
+low Earth orbit at 7.6 km/s it put Hubble 525 km from where its timestamp said. The client
+asks for `TIME_TYPE=UT`.
+
+**Fermi is not in Horizons**, and its two-line elements are in the TEME frame. `scripts/lib/tle.mjs`
+undoes precession since J2000 and tilts by the obliquity; `npm run check:tle` runs Hubble's own
+elements through that code and compares with Horizons' Hubble — 0.3 km apart when written.
+CelesTrak can answer a repeat request with **HTTP 500 and a valid body**, so elements are judged
+by the body, not the status code.
 
 **L2 is computed, not hardcoded.** It sits on the anti-Sun line at 1.00038% of the Sun's
 current distance, derived from the live Sun vector, so it stays correct as Earth moves between
@@ -159,7 +185,11 @@ The UI states the exaggeration factor on the location cards.
 .github/workflows/deploy.yml   fetch → build → wrangler deploy, every 30 min
 scripts/
   lib/horizons.mjs             JPL Horizons client; coverage-window clamping lives here
-  fetch-telescopes.mjs         JWST (-170), Roman (-211), Euclid (-680), Sun (10) → telescopes.json
+  lib/tle.mjs                  CelesTrak elements + SGP4, TEME → ecliptic J2000 (Fermi)
+  lib/orbit.mjs                period, perigee, apogee, inclination measured from an arc
+  fetch-telescopes.mjs         JWST (-170), Roman (-211), Euclid (-680), Hubble (-48), Chandra (-151),
+                               TESS (-95), Sun (10), Fermi (NORAD 33053) → telescopes.json
+  check-tle-frame.mjs          live cross-check of the Fermi frame conversion
   fetch-spacex.mjs             Launch Library 2: Falcon 9, Falcon Heavy, Starship → spacex.json
   fetch-news.mjs               Spaceflight News API → news.json
   make-seed.mjs                regenerates the committed seed snapshot
@@ -171,8 +201,10 @@ src/
   scene/
     common.js                  sky, Earth, labels, thick lines, bloom, env map, overlay pass
     models.js                  JWST, Roman, Euclid models + Sun-facing attitude
+    orbitModels.js             Hubble, Chandra, TESS, Fermi models
     rockets.js                 Falcon 9, Falcon Heavy, Starship models
-    L2Scene.js                 Sun–Earth–L2 scene: the three telescopes on real trajectories
+    SpaceScene.js              all seven telescopes in one scene, Earth at true size, zoomable
+                               from a close-up of Hubble out past L2
     RocketScene.js             selected rocket's model + launch-site globe and ground track
 ```
 
@@ -209,5 +241,6 @@ target timestamp and ticks every second regardless of when data last refreshed.
 ## Licence and attribution
 
 Not affiliated with NASA, ESA, CSA, STScI or SpaceX. Data from JPL Horizons (public domain),
+CelesTrak (orbital elements for Fermi),
 The Space Devs' Launch Library 2 and Spaceflight News API (free, community-funded — they take
 [Patreon support](https://www.patreon.com/TheSpaceDevs)).

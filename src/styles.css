@@ -62,6 +62,99 @@ a:hover { text-decoration: underline; }
     linear-gradient(90deg, rgba(3, 5, 12, 0.92) 0%, rgba(3, 5, 12, 0.35) 34%, transparent 58%);
 }
 
+/* --------------------------- Time-lapse --------------------------- */
+
+/* Top-right of the 3D view: clear of the reading panel on desktop and of the
+   fixed footer at the bottom. On phones it sits in the corner of the banner. */
+.timelapse {
+  position: absolute;
+  top: calc(var(--topbar-h) + 14px);
+  right: 22px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.timelapse[hidden] { display: none; }
+.tl-row { display: flex; gap: 6px; align-items: center; }
+.tl-toggle, .tl-speed {
+  appearance: none;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--ink-2);
+  background: rgba(8, 11, 22, 0.78);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 7px 12px;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  transition: color .18s, background .18s, border-color .18s;
+}
+.tl-toggle { display: inline-flex; align-items: center; gap: 8px; }
+.tl-toggle:hover, .tl-speed:hover { color: var(--ink); border-color: rgba(255, 255, 255, 0.22); }
+.tl-toggle[aria-pressed="true"], .tl-speed.is-active {
+  color: var(--ink);
+  border-color: var(--accent, #9fb3ff);
+  background: rgba(20, 26, 48, 0.88);
+}
+.tl-toggle:disabled { opacity: 0.45; cursor: not-allowed; }
+.tl-speeds { display: flex; gap: 4px; }
+.tl-speeds[hidden] { display: none; }
+.tl-speed { padding: 7px 9px; font-family: var(--mono); font-size: 11.5px; }
+.tl-toggle:focus-visible, .tl-speed:focus-visible { outline: 2px solid var(--accent, #9fb3ff); outline-offset: 2px; }
+/* Fast-forward glyph; a pause-like pair of bars while the time-lapse runs. */
+.tl-icon {
+  width: 0; height: 0;
+  border-left: 7px solid currentColor;
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  position: relative;
+}
+.tl-icon::after {
+  content: '';
+  position: absolute;
+  left: -1px; top: -5px;
+  border-left: 7px solid currentColor;
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+}
+.tl-toggle[aria-pressed="true"] .tl-icon,
+.tl-toggle[aria-pressed="true"] .tl-icon::after {
+  border: 0;
+  width: 3px; height: 10px;
+  background: currentColor;
+}
+.tl-toggle[aria-pressed="true"] .tl-icon::after { left: 5px; top: 0; }
+/* Two nested ellipses: "orbits". */
+.tl-orbits {
+  width: 14px; height: 9px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  position: relative;
+}
+.tl-orbits::after {
+  content: '';
+  position: absolute;
+  inset: 2px 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.tl-all[aria-pressed="true"] { color: var(--ink); background: rgba(20, 26, 48, 0.88); }
+.tl-clock {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--ink-3);
+  text-align: right;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+  max-width: 300px;
+}
+.tl-clock strong { color: var(--ink); font-weight: 560; }
+.tl-clock span { white-space: nowrap; }
+
 /* ---------------------------- Top bar ---------------------------- */
 
 #topbar {
@@ -99,7 +192,25 @@ a:hover { text-decoration: underline; }
   box-shadow: 0 0 18px rgba(255, 160, 70, 0.5);
 }
 
-#tabs { display: flex; gap: 4px; flex: 1; }
+/* Ten tabs no longer fit beside the brand and freshness badge below ~1500px,
+   and the row used to push the badge off-screen. min-width:0 lets it shrink;
+   it then scrolls sideways (selectTab keeps the active tab in view) and fades
+   its trailing edge while anything is cut off. The padding keeps the focus
+   ring, which overflow would otherwise clip, inside the scroll box. */
+#tabs {
+  display: flex; gap: 4px; flex: 1; min-width: 0;
+  overflow-x: auto; scrollbar-width: none; padding: 3px 2px;
+}
+#tabs::-webkit-scrollbar { display: none; }
+#tabs.is-overflowing {
+  -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent);
+  mask-image: linear-gradient(90deg, #000 88%, transparent);
+}
+#tabs .tab { flex: 0 0 auto; }
+@media (min-width: 901px) and (max-width: 1500px) {
+  #topbar { gap: 18px; }
+  .tab { padding: 8px 10px; gap: 7px; font-size: 13px; }
+}
 /* Divider between the telescope tabs and the SpaceX tabs. */
 .tab-sep {
   flex: 0 0 1px;
@@ -641,6 +752,13 @@ a:hover { text-decoration: underline; }
      floor keeps it usable on short landscape phones. */
   :root { --stage-h: max(220px, calc(46vh - var(--topbar-h))); }
   #viewport { top: var(--topbar-h); height: var(--stage-h); bottom: auto; }
+  /* The viewport itself now starts below the header. */
+  .timelapse { top: 10px; right: 12px; }
+  .tl-clock {
+    max-width: 270px; font-size: 10.5px; line-height: 1.5;
+    /* Over a full-frame Earth the shadow alone is not enough to read it. */
+    padding: 4px 8px; border-radius: 8px; background: rgba(5, 8, 16, 0.62);
+  }
   #vignette {
     background:
       radial-gradient(ellipse 130% 100% at 50% 45%, transparent 50%, rgba(3, 5, 12, .6) 100%),

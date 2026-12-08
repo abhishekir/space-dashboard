@@ -97,7 +97,7 @@ async function launch() {
   });
 }
 
-const TABS = ['jwst', 'roman', 'euclid', 'falcon9', 'falconheavy', 'starship']
+const TABS = ['jwst', 'roman', 'euclid', 'hubble', 'chandra', 'tess', 'fermi', 'falcon9', 'falconheavy', 'starship']
   .map((id) => ({ id, statsSel: `#${id}-stats .stat` }));
 
 async function main() {
@@ -133,14 +133,14 @@ async function main() {
 
   // WebGL actually initialised?
   const gl = await page.evaluate(() => {
-    const c = document.getElementById('stage-l2');
+    const c = document.getElementById('stage-space');
     if (!c) return null;
     const ctx = c.getContext('webgl2') ?? c.getContext('webgl');
     if (!ctx) return null;
     const dbg = ctx.getExtension('WEBGL_debug_renderer_info');
     return { renderer: ctx.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : ctx.RENDERER) };
   });
-  if (!gl) failures.push('WebGL context was not created on #stage-l2');
+  if (!gl) failures.push('WebGL context was not created on #stage-space');
   else console.log(`  GL: ${gl.renderer}`);
 
   for (const tab of TABS) {
