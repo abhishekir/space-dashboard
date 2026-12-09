@@ -263,6 +263,34 @@ by a frame, normal-blended gradient trails drew dark stripes over Earth, fixed-s
 shimmered, the camera was left behind when the time-lapse switched off, and the camera could
 pass into models and through Earth. Verified in the browser and `npm run shots`.
 
+## 2026-12-09 — Review fixes on PR #1
+
+Two reviews of abhishekir/space-dashboard#1; every finding fixed except where noted.
+
+- **Interpolation** moved to `src/scene/track.js`: cubic Hermite with five-point tangents
+  in time. Against 1-minute Horizons on a live snapshot, Hubble's 3/5-minute arc/look-ahead
+  join went from 68.5 km / 9.8% speed error to 0.27 km / 0.04%, the time-lapse end from
+  167 km / 16% to 0.38 km / 0.06%. Chandra now samples every 15 minutes, not 30: its
+  perigee went from 39 km / 2.6% to 0.53 km / 0.05%. The time-lapse stops one sample short
+  of each series' end. `npm run test:track` (also in CI) guards it.
+- **`updateThickLine`** writes in place, or swaps in a new geometry and disposes the old:
+  `setPositions` leaked GPU buffers every frame, and three's cached instance count cut
+  growing trails short and over-drew shrinking ones.
+- **Camera**: Earth's size is fitted before the keep-out floor, so switching from an L2 tab
+  or All orbits to Hubble no longer strands the camera thousands of km out.
+- **Fetcher**: the empty-window check compares what is sent; `currentPosition` returns the
+  last real sample (`stale`, own time) when an ephemeris ends before now, instead of
+  aborting the whole fetch. Roman's L2 figures are then measured against L2 at that minute,
+  and its card says "as of". `npm run test:horizons` covers both (11 cases).
+- **Page**: off-clock L2 tiles revert to the snapshot's figures; "No ephemeris past" names
+  the look-ahead's end; switching back from a rocket tab mid time-lapse updates the scene
+  first; negative durations clamp; a focused tag with no free slot still claims its space;
+  flow sparks hide with their trail.
+- **Rockets**: no next flight → no pin, ring or track and copy that says why (the old
+  default was Starbase's coordinates); removed objects and every texture slot are disposed.
+  Not changed: Starship's base steel and tile textures are never drawn (only clones are),
+  so they never reach the GPU.
+
 ## Open decisions for the user
 
 1. **Refresh cadence.** Currently 30 minutes. Hourly halves the deploy count if that ever

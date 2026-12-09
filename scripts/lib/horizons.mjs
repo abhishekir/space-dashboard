@@ -268,34 +268,72 @@ export async function vectors(command, { start, stop, step = '1d', clamp = true,
     if (startD.getTime() === prevStart && stopD.getTime() === prevStop) {
       // Nothing moved, so the next attempt would re-send an identical request.
       // Fail loudly with what Horizons actually said rather than spinning.
-      throw new Error(
+      throw withCoverage(new Error(
         `Horizons rejected ${command} for ${sentStart}..${sentStop} and the window `
         + `did not move: ${lastError}`,
-      );
+      ), coverage);
     }
-    if (startD >= stopD) {
-      throw new Error(`Horizons coverage for ${command} is empty after clamping`);
+    // Judged on what would go on the wire, like the clamps above: a stop pulled
+    // back to 12:58 still sits after a 06:00 start, but both are sent as the
+    // same date, and Horizons answers "start must be earlier than stop".
+    if (sentInstant(sentTime(startD, precise)) >= sentInstant(sentTime(stopD, precise))) {
+      throw withCoverage(new Error(`Horizons coverage for ${command} is empty after clamping`), coverage);
     }
   }
-  throw new Error(`Horizons: could not find a valid window for ${command}: ${lastError}`);
+  throw withCoverage(new Error(`Horizons: could not find a valid window for ${command}: ${lastError}`), coverage);
 }
 
-/** Single current position. Uses a 2-day window and takes the first row. */
+/** Attach the coverage learned so far, so a caller can still use what exists. */
+function withCoverage(err, coverage) {
+  err.coverage = { ...coverage };
+  return err;
+}
+
+/**
+ * Current position: the daily sample nearest now, from a 2-day window.
+ *
+ * When the ephemeris ends before now — Roman's short arc between JPL
+ * re-issues — the window has nothing to give, and throwing here used to
+ * abort the whole telescope fetch. Instead this returns the last sample
+ * there is, with its own time in `t` and `stale: true`; callers must not
+ * present it as now.
+ */
 export async function currentPosition(command) {
   const now = new Date();
-  const { points, coverage, clamped } = await vectors(command, {
-    start: new Date(now.getTime() - 86400000),
-    stop: new Date(now.getTime() + 86400000),
-    step: '1d',
-  });
-  // pick the sample nearest to now
-  let best = points[0];
-  let bestDt = Infinity;
-  for (const p of points) {
-    const dt = Math.abs(new Date(p.t) - now);
-    if (dt < bestDt) { bestDt = dt; best = p; }
+  try {
+    const { points, coverage, clamped } = await vectors(command, {
+      start: new Date(now.getTime() - 86400000),
+      stop: new Date(now.getTime() + 86400000),
+      step: '1d',
+    });
+    // pick the sample nearest to now
+    let best = points[0];
+    let bestDt = Infinity;
+    for (const p of points) {
+      const dt = Math.abs(new Date(p.t) - now);
+      if (dt < bestDt) { bestDt = dt; best = p; }
+    }
+    return { ...best, coverage, clamped };
+  } catch (err) {
+    const end = err.coverage?.notAfter ? parseHorizonsDate(err.coverage.notAfter) : null;
+    if (!end || end >= now) throw err;
+    // The coverage limit is TDB and the request goes out in UT (~69 s
+    // behind), so stay a few minutes inside it.
+    const stop = new Date(end.getTime() - 5 * 60000);
+    const { points, coverage } = await vectors(command, {
+      start: new Date(stop.getTime() - 5 * 60000), stop, step: '5m', precise: true,
+    });
+    return { ...points.at(-1), coverage: { ...err.coverage, ...coverage }, clamped: true, stale: true };
   }
-  return { ...best, coverage, clamped };
+}
+
+/** Position at a given minute (UT), e.g. the Sun at the moment of a stale sample. */
+export async function vectorAt(command, at) {
+  const start = new Date(Math.floor(new Date(at).getTime() / 60000) * 60000);
+  const { points } = await vectors(command, {
+    start, stop: new Date(start.getTime() + 60000), step: '1m', precise: true,
+  });
+  return points[0];
 }
 
 export function magnitude(p) {

@@ -10,7 +10,7 @@
 import { writeFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { vectors, currentPosition, magnitude, BODIES } from './lib/horizons.mjs';
+import { vectors, currentPosition, vectorAt, magnitude, BODIES } from './lib/horizons.mjs';
 import { fetchElements, propagateSeries } from './lib/tle.mjs';
 import { orbitFigures, positionAt, compact } from './lib/orbit.mjs';
 
@@ -37,15 +37,16 @@ const L2_RATIO = 0.0100038;
  *
  * `lookahead` continues each path to LOOKAHEAD_HOURS for the page's time-lapse,
  * which plays all four forward on one clock — far enough for TESS to complete a
- * ~13-day orbit. Steps were chosen by measuring Catmull-Rom against 1-minute
- * Horizons truth on Hubble: worst interior error 4 km at 5 minutes, 37 km at
- * 10 (and it cuts inside the orbit, so altitude readouts dip), 151 km at 15.
+ * ~13-day orbit. The page reads between samples with fourth-order tangents
+ * (src/scene/track.js), and the steps are what that needs: Hubble and Fermi
+ * under 1 km at 5 minutes; Chandra's perigee is the sharpest turn here, 45 km
+ * and 1% of speed off at 30-minute samples, ~2 km at 15 (`npm run test:track`).
  */
 const LOOKAHEAD_HOURS = 16 * 24;
 const NEAR_EARTH = {
   hubble: { source: 'horizons', back: 2, ahead: 26, step: 3, lookahead: 5 },
   fermi: { source: 'celestrak', norad: 33053, label: 'Fermi Gamma-ray Space Telescope', back: 2, ahead: 26, step: 3, lookahead: 5 },
-  chandra: { source: 'horizons', back: 66, ahead: 72, step: 30, lookahead: 30 },
+  chandra: { source: 'horizons', back: 66, ahead: 72, step: 15, lookahead: 15 },
   // TESS's dense arc already reaches the look-ahead horizon.
   tess: { source: 'horizons', back: 16 * 24, ahead: LOOKAHEAD_HOURS, step: 180 },
 };
@@ -179,7 +180,11 @@ async function main() {
   const jwstRange = magnitude(jwstNow);
 
   // Distance from each observatory to the L2 point right now.
-  const toL2 = (p) => Math.hypot(p.x - l2.x, p.y - l2.y, p.z - l2.z);
+  const toL2 = (p, at = l2) => Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z);
+  // Roman's short arc can end before now (currentPosition then returns its
+  // last sample, flagged stale). Measure that sample against L2 at its own
+  // minute: L2 moves ~1° a day, so today's L2 would be weeks of drift off.
+  const romanL2 = romanNow.stale ? l2From(await vectorAt(BODIES.sun.id, romanNow.t)) : l2;
 
   const payload = {
     generatedAt: now.toISOString(),
@@ -203,11 +208,13 @@ async function main() {
         naifId: BODIES.roman.id,
         position: romanNow,
         rangeFromEarth: romanRange,
-        rangeFromL2: toL2(romanNow),
+        rangeFromL2: toL2(romanNow, romanL2),
+        // L2's distance at the position's moment, for "still to travel".
+        l2Distance: romanL2.distance,
         // Roman is cruising to L2 until ~late Nov 2026. Flip to 'operational'
         // automatically once it is inside the halo neighbourhood.
-        phase: toL2(romanNow) < 4e5 ? 'operational' : 'cruise',
-        cruiseProgress: Math.min(1, romanRange / l2.distance),
+        phase: toL2(romanNow, romanL2) < 4e5 ? 'operational' : 'cruise',
+        cruiseProgress: Math.min(1, romanRange / romanL2.distance),
         arc: romanArc.points,
         coverage: romanArc.coverage,
         // Surfaced so the UI can warn instead of silently drawing a stale arc.
@@ -236,8 +243,9 @@ async function main() {
   console.log(
     `telescopes.json written\n` +
     `  JWST  ${(jwstRange / 1e6).toFixed(4)}M km from Earth, ${(toL2(jwstNow) / 1e3).toFixed(0)}k km from L2, ${jwstArc.points.length} arc pts\n` +
-    `  Roman ${(romanRange / 1e6).toFixed(4)}M km from Earth, ${(toL2(romanNow) / 1e3).toFixed(0)}k km from L2, ${romanArc.points.length} arc pts` +
-    (romanArc.clamped ? ' (arc clamped to available coverage)' : '') + '\n' +
+    `  Roman ${(romanRange / 1e6).toFixed(4)}M km from Earth, ${(toL2(romanNow, romanL2) / 1e3).toFixed(0)}k km from L2, ${romanArc.points.length} arc pts` +
+    (romanArc.clamped ? ' (arc clamped to available coverage)' : '') +
+    (romanNow.stale ? ` (position as of ${romanNow.t}, where the arc ends)` : '') + '\n' +
     `  Euclid ${(magnitude(euclidNow) / 1e6).toFixed(4)}M km from Earth, ${(toL2(euclidNow) / 1e3).toFixed(0)}k km from L2, ${euclidArc.points.length} arc pts\n` +
     `  L2    ${(l2.distance / 1e6).toFixed(4)}M km\n` +
     Object.entries(nearBodies).map(([k, b]) => `  ${k.padEnd(7)} ${(b.rangeFromEarth / 1e3).toFixed(1)}k km from Earth's centre, `

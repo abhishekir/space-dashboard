@@ -137,8 +137,28 @@ function tickL2Tiles() {
   const l2 = space?.l2Km();
   const when = space?.rate === 1 ? 'now' : 'at the time shown';
   for (const [key, t] of Object.entries(l2Tiles)) {
+    // The snapshot's own figures, kept from before the first live write.
+    t.saved ??= [t.earth, t.offset, t.toGo, t.light].filter(Boolean).map((e) => [
+      e, e.querySelector('.stat-value').innerHTML, e.querySelector('.stat-sub')?.textContent ?? null,
+    ]);
     const p = space?.positionKm(key);
-    if (!p) continue; // outside the arc: the snapshot's own figures stay up
+    if (!p) {
+      // Off the clock (its arc, or the Sun's, ended while the page was open):
+      // the scene puts the craft back at its snapshot position, so the tiles
+      // go back to the snapshot's figures rather than freeze on the last
+      // live reading, still labelled "now".
+      if (t.onClock) {
+        for (const [e, value, sub] of t.saved) {
+          e.querySelector('.stat-value').innerHTML = value;
+          const subEl = e.querySelector('.stat-sub');
+          if (sub === null) subEl?.remove();
+          else if (subEl) subEl.textContent = sub;
+        }
+        t.onClock = false;
+      }
+      continue;
+    }
+    t.onClock = true;
     const r = p.length();
     const e = distance(r);
     setTile(t.earth, e.value, e.unit, `${nf(r * MILES_PER_KM / 1e6, 3)} million miles, ${when}`);
@@ -232,18 +252,23 @@ function renderRoman(tele, news) {
   }
 
   const earth = distance(b.rangeFromEarth);
-  const toGo = distance(Math.max(0, (tele.l2?.distance ?? 1.5e6) - b.rangeFromEarth));
+  // L2 at the position's own moment (the fetcher adds it); today's L2 would be
+  // the wrong yardstick for a sample from before now.
+  const toGo = distance(Math.max(0, (b.l2Distance ?? tele.l2?.distance ?? 1.5e6) - b.rangeFromEarth));
+  // When Roman's short arc ends before the snapshot was taken, the position is
+  // the arc's last sample, not now — every figure from it says so.
+  const asOf = b.position?.stale ? `, as of ${utc(b.position.t)}` : '';
 
   const second = statTile({
     label: inCruise ? 'Still to travel' : 'Offset from L2',
     value: inCruise ? toGo.value : distance(b.rangeFromL2).value,
     unit: inCruise ? toGo.unit : distance(b.rangeFromL2).unit,
-    sub: inCruise ? 'Radial, to the L2 distance' : 'Halo radius',
+    sub: (inCruise ? 'Radial, to the L2 distance' : 'Halo radius') + asOf,
   });
   const tiles = {
     earth: statTile({
       label: 'Distance from Earth', value: earth.value, unit: earth.unit,
-      sub: `${nf(b.rangeFromEarth * MILES_PER_KM / 1e6, 3)} million miles`,
+      sub: `${nf(b.rangeFromEarth * MILES_PER_KM / 1e6, 3)} million miles${asOf}`,
     }),
     [inCruise ? 'toGo' : 'offset']: second,
     offsetSub: 'Halo radius',
@@ -257,7 +282,7 @@ function renderRoman(tele, news) {
   }));
   tiles.light = statTile({
     label: 'Light delay to Earth', value: nf(b.rangeFromEarth / 299792.458, 2), unit: 's',
-    sub: 'One way, at c',
+    sub: `One way, at c${asOf}`,
   });
   stats.append(tiles.light);
 
@@ -465,7 +490,12 @@ function renderOrbiter(key, tele, news) {
     const live = statTile({ label: o.low ? 'Altitude' : 'Distance from Earth', value: '—', unit: '', sub: '' });
     const speed = statTile({ label: 'Speed', value: '—', unit: '', sub: 'Relative to Earth\'s centre' });
     stats.append(live, speed);
-    liveTiles[key] = { live, speed, end: b.arc.at(-1).t };
+    // The craft runs to the end of its look-ahead, not of the dense arc —
+    // that's ~15 days earlier, and the tile would name the wrong moment.
+    const la = b.lookahead;
+    const end = Math.max(Date.parse(b.arc.at(-1).t), la?.xyz?.length
+      ? Date.parse(la.start) + (la.xyz.length / 3 - 1) * la.stepMinutes * 60000 : -Infinity);
+    liveTiles[key] = { live, speed, end: new Date(end).toISOString() };
 
     const f = b.orbit;
     if (f) {
@@ -731,13 +761,18 @@ function renderRocket(key, rocket, news) {
 
 /** View-mode note for a rocket, honest about what the 3D view shows. */
 function viewNote(key, mode) {
+  const p = shipScene?.vehicleKey === key ? shipScene.profileInfo : null;
   if (mode === 'vehicle') {
-    return `${ROCKETS[key].model} The Earth behind it is scenery, turned to put the next launch site below — `
+    return `${ROCKETS[key].model} The Earth behind it is scenery, `
+      + (p?.noSite ? 'with no upcoming launch in the feed to turn it to — ' : 'turned to put the next launch site below — ')
       + 'not the vehicle\'s position.';
   }
-  const p = shipScene?.vehicleKey === key ? shipScene.profileInfo : null;
   const pad = spacex?.rockets?.[key]?.next?.pad?.name ?? 'the launch site';
   if (!p) return '';
+  if (p.noSite) {
+    return 'No launch site or ground track drawn: the launch feed lists no upcoming flight for this vehicle, so there '
+      + 'is no pad or orbit to compute one from. The globe is NASA Blue Marble imagery.';
+  }
   if (p.deg == null) {
     return `No ground track drawn: the launch feed gives this flight's orbit as "${p.orbit ?? 'unspecified'}" but not its `
       + `inclination, and this page will not guess one. The pin marks ${pad}, on NASA Blue Marble imagery lit for `
@@ -872,6 +907,8 @@ function setTimeLapse(on) {
 }
 
 function durationText(ms) {
+  // simNow() and Date.now() are separate reads; a 1 ms skew read "-1 d -1 h".
+  ms = Math.max(0, ms);
   const h = Math.floor(ms / 3600000);
   const d = Math.floor(h / 24);
   return d ? `${d} d ${h % 24} h` : `${h} h ${Math.floor(ms / 60000) % 60} min`;
@@ -953,6 +990,10 @@ function selectTab(tab, { push = false } = {}) {
     showRocket(tab);
   } else {
     space?.resize();
+    // The scene doesn't render behind a rocket tab, but a time-lapse clock
+    // keeps running: bring every craft to the clock's moment before framing
+    // one, or the close-up is set up from where it was minutes (days) ago.
+    space?.update(true);
     space?.applyFocus(tab);
     tickOrbiters();
     tickL2Tiles();

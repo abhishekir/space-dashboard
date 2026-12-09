@@ -20,6 +20,7 @@ npm run smoke <url>    # smoke-test a deployed URL
 npm run fetch:all      # refresh all three data snapshots
 npm run seed           # regenerate the committed seed snapshot
 npm run test:horizons  # offline test of the Horizons coverage-window clamp
+npm run test:track     # offline test of the page's interpolation between ephemeris samples
 npm run check:tle      # live: Fermi's TLE→ecliptic conversion vs Horizons, via Hubble
 ```
 
@@ -115,11 +116,16 @@ Do not undo these without a deliberate reason. Each exists because the alternati
 - **The time-lapse runs on predicted ephemeris, never extrapolation.** Each body carries a
   `lookahead` (`{start, stepMinutes, xyz}` flat, 0.1 km) out to `LOOKAHEAD_HOURS` (16 days);
   `SpaceScene.simNow()` is the only clock the scene reads, and at speed it loops back to now
-  at the end of the shortest ephemeris of the craft on screen. L2 and the Sun line follow the
-  snapshot's `sunArc` at that clock. Seed data has no look-ahead, so the toggle is disabled when
-  nothing live has a future — that is correct, not a bug. Steps were chosen from the
-  Catmull-Rom *interior* error (Hubble: 4 km at 5 min, 37 km at 10 min); the end segments of
-  any series are much worse, which is why the arcs overlap the window they serve.
+  one sample short of the end (`Track.safeEnd`) of the shortest ephemeris of the craft on
+  screen. L2 and the Sun line follow the snapshot's `sunArc` at that clock. Seed data has no
+  look-ahead, so the toggle is disabled when nothing live has a future — that is correct, not
+  a bug.
+- **`Track` (`src/scene/track.js`) interpolates in time, not per sample.** Cubic Hermite with
+  five-point tangents from the samples' real times. Uniform Catmull-Rom, which it replaced,
+  put Hubble 70 km off with a 22% speed error at the 3→5-minute arc/look-ahead join and
+  171 km off at a series' end; three-point tangents alone still cost 0.6–1.8% of speed,
+  which the tiles show. Sample steps are set by what this needs (Chandra's perigee: 15
+  minutes, not 30). `npm run test:track` guards both, against an analytic orbit.
 - **Click-to-select is screen-space**, `attachPicking()` in `common.js`: nearest projected
   marker within max(26 px, the model's projected radius), and only a click (≤6 px, <600 ms)
   counts, so orbiting the camera never switches tabs.

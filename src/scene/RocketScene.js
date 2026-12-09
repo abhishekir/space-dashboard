@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
   createSky, createEarth, createGlowSprite, createLabel, renderOverlay, MODEL_LAYER, setLayer,
   makeThickLine, gradientColors, createComposer, createSpaceEnvironment, frameObjects,
-  createFlow, sunDirectionEarthFixed,
+  createFlow, sunDirectionEarthFixed, disposeObject,
 } from './common.js';
 import { buildStarship, buildFalcon9, buildFalconHeavy } from './rockets.js';
 
@@ -223,10 +223,9 @@ export class RocketScene {
   _setModel(key, rocket) {
     if (this.stack) {
       this.scene.remove(this.stack);
-      this.stack.traverse((o) => {
-        o.geometry?.dispose();
-        if (o.material) { o.material.map?.dispose(); o.material.dispose(); }
-      });
+      // Every texture slot: the Starship steel's roughness maps and the grid
+      // fins' alpha map were left on the GPU by a map-only dispose.
+      disposeObject(this.stack);
     }
     const next = rocket?.next;
     const sootFor = (b) => {
@@ -286,27 +285,41 @@ export class RocketScene {
 
     const next = rocket?.next;
     const pad = next?.pad;
-    const lat = Number.isFinite(pad?.latitude) ? pad.latitude : 25.9972;
-    const lon = Number.isFinite(pad?.longitude) ? pad.longitude : -97.1564;
-    this._orientBackdrop(lat, lon);
+    // A site only from a real next flight. The old default (Starbase) pinned
+    // "Launch site" on a pad Falcon Heavy never uses, turned the globe to it,
+    // and drew Starship a due-east track for a flight that didn't exist.
+    this.hasSite = Number.isFinite(pad?.latitude) && Number.isFinite(pad?.longitude);
+    const lat = this.hasSite ? pad.latitude : 0;
+    const lon = this.hasSite ? pad.longitude : 0;
+    // With no site, the backdrop is plain scenery (the view note says so):
+    // equator below the stack, north up.
+    this._orientBackdrop(lat, this.hasSite ? lon : -30);
 
-    // Clear previous track geometry
-    for (const o of [...this.globe.children]) if (o !== this.earth) this.globe.remove(o);
+    // Clear the previous vehicle's pin, label, tracks and ring — and free them;
+    // this runs on every rocket tab switch.
+    for (const o of [...this.globe.children]) {
+      if (o === this.earth) continue;
+      this.globe.remove(o);
+      disposeObject(o);
+    }
     this._lineMaterials.length = 0;
     this._labels.length = 0;
     this.track = null;
     this.flow = null;
     this.tracer = null;
+    this.siteRing = null;
+    this._siteDir = null;
 
-    // Launch-site pin
     const site = geo(lat, lon, 0);
-    const pin = createGlowSprite(SHIP_COLORS.site, 0.7);
-    pin.position.copy(site);
-    this.globe.add(pin);
-    const siteLabel = createLabel(pad?.location ?? 'Launch site', { color: '#86efac', size: 34 });
-    siteLabel.position.copy(site).multiplyScalar(1.12);
-    this.globe.add(siteLabel);
-    this._labels.push(siteLabel);
+    if (this.hasSite) {
+      const pin = createGlowSprite(SHIP_COLORS.site, 0.7);
+      pin.position.copy(site);
+      this.globe.add(pin);
+      const siteLabel = createLabel(pad?.location ?? 'Launch site', { color: '#86efac', size: 34 });
+      siteLabel.position.copy(site).multiplyScalar(1.12);
+      this.globe.add(siteLabel);
+      this._labels.push(siteLabel);
+    }
 
     // Light the globe as it will be at the scheduled launch time: the
     // terminator is real for that moment, and the copy says so.
@@ -314,12 +327,16 @@ export class RocketScene {
     this._sunEarthFixed = sunDirectionEarthFixed(Number.isFinite(net) ? new Date(net) : new Date());
     this.earth.userData.setSunDir(this._sunEarthFixed.clone().applyEuler(this.globe.rotation));
 
-    const inc = RocketScene.inclinationFor(key, next, lat);
-    this.profileInfo = inc ? { ...inc, orbit: next?.mission?.orbit ?? null } : { deg: null, orbit: next?.mission?.orbit ?? null };
+    const inc = this.hasSite ? RocketScene.inclinationFor(key, next, lat) : null;
+    this.profileInfo = inc
+      ? { ...inc, orbit: next?.mission?.orbit ?? null }
+      : { deg: null, orbit: next?.mission?.orbit ?? null, noSite: !this.hasSite };
     // US polar and sun-synchronous launches head south; everything else here
     // flies its ascending pass, eastward.
     const southbound = inc && inc.deg >= 80;
-    this._siteDir = geoDir(lat + (southbound ? -10 : 10), lon + (southbound ? -8 : 32)).applyEuler(this.globe.rotation);
+    if (this.hasSite) {
+      this._siteDir = geoDir(lat + (southbound ? -10 : 10), lon + (southbound ? -8 : 32)).applyEuler(this.globe.rotation);
+    }
 
     if (inc) {
       const track = groundTrack({
@@ -349,6 +366,14 @@ export class RocketScene {
     }
 
     // Launch-site beacon: a ring on the surface that ripples outward.
+    if (this.hasSite) this._addSiteRing(site);
+
+    this.resize();
+    // Re-frame for the new model or track.
+    this.setMode(this.mode);
+  }
+
+  _addSiteRing(site) {
     this.siteRing = new THREE.Mesh(
       new THREE.RingGeometry(0.06, 0.08, 48),
       new THREE.MeshBasicMaterial({
@@ -359,10 +384,6 @@ export class RocketScene {
     this.siteRing.position.copy(site).multiplyScalar(1.002);
     this.siteRing.lookAt(site.clone().multiplyScalar(2));
     this.globe.add(this.siteRing);
-
-    this.resize();
-    // Re-frame for the new model or track.
-    this.setMode(this.mode);
   }
 
   setMode(mode) {
@@ -473,13 +494,7 @@ export class RocketScene {
     window.removeEventListener('resize', this._onResize);
     clearTimeout(this._refit);
     this.controls.dispose();
-    this.scene.traverse((o) => {
-      if (o.geometry) o.geometry.dispose();
-      if (o.material) {
-        const mats = Array.isArray(o.material) ? o.material : [o.material];
-        for (const m of mats) { if (m.map) m.map.dispose(); m.dispose(); }
-      }
-    });
+    disposeObject(this.scene);
     this.composer.dispose?.();
     this.renderer.dispose();
   }

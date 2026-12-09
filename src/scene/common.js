@@ -760,15 +760,97 @@ export function makeThickLine(points, {
 
 /**
  * Re-point an existing thick line at new vertices, for paths that move with the
- * clock (an orbit drawn around a craft that laps Earth in 95 minutes). Cheaper
- * than rebuilding the Line2 and keeps its material, so resolution updates hold.
+ * clock (an orbit drawn around a craft that laps Earth in 95 minutes). Keeps the
+ * Line2 and its material, so resolution updates hold.
+ *
+ * Not LineGeometry.setPositions on the old geometry: it allocates a fresh GPU
+ * buffer per call and never frees the last, which leaked several buffers a
+ * frame (dozens in a time-lapse). Worse, three caches an instanced geometry's
+ * draw count (`_maxInstanceCount`) the first time it renders and clears it
+ * only on dispose — a trail that grew was cut short of its craft, and one that
+ * shrank drew past the end of its buffer. So: same segment count, write in
+ * place; different count, a new geometry and the old one disposed.
  */
 export function updateThickLine(line, points, colors = null) {
-  const flat = [];
-  for (const p of points) flat.push(p.x, p.y, p.z);
-  line.geometry.setPositions(flat);
-  if (colors) line.geometry.setColors(colors);
-  if (line.material.dashed) line.computeLineDistances();
+  const geo = line.geometry;
+  const segs = points.length - 1;
+  const start = geo.attributes.instanceStart;
+  const colorStart = geo.attributes.instanceColorStart;
+  const inPlace = segs > 0 && start?.count === segs && (!colors || colorStart?.count === segs);
+  if (!inPlace) {
+    const flat = [];
+    for (const p of points) flat.push(p.x, p.y, p.z);
+    const fresh = new LineGeometry();
+    fresh.setPositions(flat);
+    if (colors) fresh.setColors(colors);
+    line.geometry = fresh;
+    geo.dispose();
+    if (line.material.dashed) line.computeLineDistances();
+    return;
+  }
+
+  // Pairs format: segment i is [p_i, p_i+1], six floats.
+  const a = start.data.array;
+  for (let i = 0; i < segs; i++) {
+    const p = points[i];
+    const q = points[i + 1];
+    const o = i * 6;
+    a[o] = p.x; a[o + 1] = p.y; a[o + 2] = p.z;
+    a[o + 3] = q.x; a[o + 4] = q.y; a[o + 5] = q.z;
+  }
+  start.data.needsUpdate = true;
+  if (colors) {
+    const c = colorStart.data.array;
+    for (let i = 0; i < segs; i++) {
+      const o = i * 6;
+      const k = i * 3;
+      for (let j = 0; j < 3; j++) {
+        c[o + j] = colors[k + j];
+        c[o + 3 + j] = colors[k + 3 + j];
+      }
+    }
+    colorStart.data.needsUpdate = true;
+  }
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+
+  if (line.material.dashed) {
+    const dist = geo.attributes.instanceDistanceStart;
+    if (dist?.count !== segs) { line.computeLineDistances(); return; }
+    const d = dist.data.array;
+    let run = 0;
+    for (let i = 0; i < segs; i++) {
+      const o = i * 6;
+      d[2 * i] = run;
+      run += Math.hypot(a[o + 3] - a[o], a[o + 4] - a[o + 1], a[o + 5] - a[o + 2]);
+      d[2 * i + 1] = run;
+    }
+    dist.data.needsUpdate = true;
+  }
+}
+
+const TEXTURE_SLOTS = [
+  'map', 'alphaMap', 'roughnessMap', 'metalnessMap', 'normalMap', 'bumpMap',
+  'emissiveMap', 'aoMap', 'displacementMap', 'lightMap', 'specularMap',
+];
+
+/**
+ * Free the GPU side of everything under `root`: geometries, materials and
+ * every texture they hold — `map` alone missed roughness and alpha maps.
+ * Leaves `envMap` alone (scene.environment, owned by the scene). Safe on
+ * shared resources: three re-uploads a disposed texture or geometry if
+ * something still draws it.
+ */
+export function disposeObject(root) {
+  root.traverse((o) => {
+    o.geometry?.dispose();
+    const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    for (const m of mats) {
+      for (const k of TEXTURE_SLOTS) m[k]?.dispose?.();
+      for (const u of Object.values(m.uniforms ?? {})) if (u?.value?.isTexture) u.value.dispose();
+      m.dispose();
+    }
+  });
 }
 
 /** Fade a trajectory from transparent at its oldest point to full at its newest. */

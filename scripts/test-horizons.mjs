@@ -36,6 +36,9 @@ function stubHorizons({ notBefore, notAfter }) {
       const b = t.replace(/'/g, '');
       return new Date(b.length === 10 ? `${b}T00:00:00Z` : `${b.replace(' ', 'T')}:00Z`);
     };
+    if (at(s) >= at(e)) {
+      return body('Cannot interpret date. Bad dates -- start must be earlier than stop');
+    }
     if (at(s) < parseHz(notBefore)) {
       return body(`No ephemeris for target "x" prior to A.D. ${notBefore} TDB`);
     }
@@ -47,7 +50,7 @@ function stubHorizons({ notBefore, notAfter }) {
   return state;
 }
 
-const { vectors } = await import('./lib/horizons.mjs');
+const { vectors, currentPosition } = await import('./lib/horizons.mjs');
 
 // Roman's real request as fetch-telescopes.mjs issues it: opens just after
 // liftoff and runs 120 days past today, so both ends fall outside the arc.
@@ -142,6 +145,61 @@ for (const c of cases) {
   }
 }
 
+// --- an arc that ends before "now" ---------------------------------------------
+// Roman's short arc sometimes runs out before JPL re-issues it. Two failures
+// hid there, and either one aborted the whole telescope fetch:
+//  - a stop clamped back to 12:58 still sits after a 06:00 start, so the
+//    empty-window check passed, yet both go out as the same date and Horizons
+//    answers "start must be earlier than stop";
+//  - currentPosition() had nothing to fall back on once the window was empty.
+const hz = (d) => {
+  const M = Object.keys(MONTHS);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${M[d.getUTCMonth()]}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:00.0000`;
+};
+const sent = (d) => `'${d.toISOString().slice(0, 16).replace('T', ' ')}'`;
+const ending = [];
+
+{
+  const name = 'Stop clamped onto the start date — empty, never sent as start = stop';
+  const state = stubHorizons({ notBefore: LAUNCH, notAfter: '2026-OCT-12 12:58:00.0000' });
+  let err = null;
+  try {
+    await vectors('-211', { start: new Date('2026-10-11T06:00:00Z'), stop: new Date('2026-10-13T06:00:00Z') });
+  } catch (e) { err = e; }
+  const bad = [];
+  if (!err || !/empty after clamping/.test(err.message)) bad.push(`expected the empty-window error, got ${err?.message ?? 'success'}`);
+  if (err?.coverage?.notAfter !== '2026-Oct-12 12:58:00') bad.push(`coverage not carried on the error: ${JSON.stringify(err?.coverage)}`);
+  if (state.windows.some((w) => w.split('..')[0] === w.split('..')[1])) bad.push(`sent start = stop: ${state.windows.join(' -> ')}`);
+  ending.push({ name, bad, windows: state.windows });
+}
+
+{
+  const name = 'Current position after the arc ends — last sample, flagged stale';
+  const end = new Date(Math.floor((Date.now() - 3 * 86400000) / 60000) * 60000);
+  const state = stubHorizons({ notBefore: LAUNCH, notAfter: hz(end) });
+  let got = null;
+  let err = null;
+  try { got = await currentPosition('-211'); } catch (e) { err = e; }
+  const bad = [];
+  if (err) bad.push(`threw: ${err.message}`);
+  if (got && (!got.stale || !got.clamped)) bad.push(`expected stale and clamped, got ${JSON.stringify({ stale: got.stale, clamped: got.clamped })}`);
+  // Five minutes inside the TDB limit, at minute resolution.
+  const want = `${sent(new Date(end.getTime() - 600000))}..${sent(new Date(end.getTime() - 300000))}`;
+  if (state.windows.at(-1) !== want) bad.push(`last window ${state.windows.at(-1)}, expected ${want}`);
+  ending.push({ name, bad, windows: state.windows });
+}
+
+for (const c of ending) {
+  if (c.bad.length) {
+    failures += 1;
+    console.error(`✗ ${c.name}`);
+    for (const b of c.bad) console.error(`    ${b}`);
+  } else {
+    console.log(`✓ ${c.name}  (${c.windows.length} request${c.windows.length === 1 ? '' : 's'}: ${c.windows.join(' -> ')})`);
+  }
+}
+
 // --- transient HTTP handling -----------------------------------------------
 // The first CI run died on a 503 from the Sun query 0.4s in, with no retry.
 const OK_BODY = '$$SOE\n2461284.5, A.D. 2026-Sep-01 00:00:00.0000, 1.0E+05, 2.0E+05, 3.0E+05,\n$$EOE';
@@ -192,7 +250,7 @@ for (const c of transient) {
   }
 }
 
-const total = cases.length + transient.length;
+const total = cases.length + ending.length + transient.length;
 if (failures) {
   console.error(`\nFAIL — ${failures} of ${total} cases`);
   process.exit(1);

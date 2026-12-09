@@ -47,6 +47,11 @@ jobs:
       - name: Test Horizons clamp logic
         run: npm run test:horizons
 
+      # Offline guard on the page's interpolation between ephemeris samples:
+      # the arc/look-ahead join and the time-lapse's end, against an analytic orbit.
+      - name: Test ephemeris interpolation
+        run: npm run test:track
+
       # Each fetcher is allowed to fail without sinking the deploy: if Horizons
       # is down we still want the site up with the last-good seeded data rather
       # than no site at all. `continue-on-error` + a summary step makes a partial

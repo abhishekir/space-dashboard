@@ -4,9 +4,10 @@ import {
   createSky, createEarth, createGlowSprite, createSpikeSprite, createLabel, renderOverlay,
   MODEL_LAYER, setLayer, makeThickLine, updateThickLine, gradientColors, createComposer,
   createSpaceEnvironment, frameObjects, createFlow, earthRotationAngle, OBLIQUITY_J2000,
-  attachPicking,
+  attachPicking, disposeObject,
 } from './common.js';
 import { createJWST, createRoman, createEuclid, orientToSun, bodyAxes } from './models.js';
+import { Track } from './track.js';
 import {
   createHubble, createChandra, createTESS, createFermi, orientBoresight,
 } from './orbitModels.js';
@@ -33,8 +34,8 @@ import {
  *   From farther out a marker of fixed on-screen size carries each one.
  *
  * Every craft moves along its fetched ephemeris by the scene's clock — the wall
- * clock, or the time-lapse clock (simNow). Catmull-Rom between samples; outside
- * the fetched window a craft is hidden, never extrapolated.
+ * clock, or the time-lapse clock (simNow), read between samples by Track
+ * (track.js); outside the fetched window a craft is hidden, never extrapolated.
  */
 
 const KM_PER_UNIT = 1000;
@@ -68,61 +69,6 @@ const REDUCED_MOTION = typeof matchMedia === 'function'
   && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const v = (p) => new THREE.Vector3(p.x * SCALE, p.y * SCALE, p.z * SCALE);
-
-/**
- * A sampled path that can be read at any moment inside its window: the arc,
- * continued by the packed look-ahead (fetch-telescopes.mjs) that the
- * time-lapse plays through.
- */
-class Track {
-  constructor(arc, lookahead = null) {
-    this.t = arc.map((p) => Date.parse(p.t));
-    this.p = arc.map(v);
-    if (lookahead?.xyz?.length) {
-      const t0 = Date.parse(lookahead.start);
-      const step = lookahead.stepMinutes * 60000;
-      const xyz = lookahead.xyz;
-      for (let i = 0; i < xyz.length / 3; i++) {
-        const t = t0 + i * step;
-        if (t <= this.t.at(-1)) continue;
-        this.t.push(t);
-        this.p.push(new THREE.Vector3(xyz[i * 3] * SCALE, xyz[i * 3 + 1] * SCALE, xyz[i * 3 + 2] * SCALE));
-      }
-    }
-    this.start = this.t[0];
-    this.end = this.t.at(-1);
-  }
-
-  /** Catmull-Rom position at `ms`, written into `out`; false outside the window. */
-  at(ms, out) {
-    const { t, p } = this;
-    if (!(ms >= this.start && ms <= this.end) || t.length < 2) return false;
-    let lo = 0, hi = t.length - 1;
-    while (hi - lo > 1) {
-      const mid = (lo + hi) >> 1;
-      if (t[mid] <= ms) lo = mid; else hi = mid;
-    }
-    const p0 = p[Math.max(0, lo - 1)], p1 = p[lo], p2 = p[hi], p3 = p[Math.min(p.length - 1, hi + 1)];
-    const u = (ms - t[lo]) / (t[hi] - t[lo]);
-    const u2 = u * u, u3 = u2 * u;
-    const f = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * u + (2 * a - 5 * b + 4 * c - d) * u2 + (-a + 3 * b - 3 * c + d) * u3);
-    out.set(f(p0.x, p1.x, p2.x, p3.x), f(p0.y, p1.y, p2.y, p3.y), f(p0.z, p1.z, p2.z, p3.z));
-    return true;
-  }
-
-  /** `n + 1` points from `from` to `to` ms, clipped to the window. */
-  span(from, to, n) {
-    const a = Math.max(from, this.start);
-    const b = Math.min(to, this.end);
-    const out = [];
-    if (b <= a) return out;
-    for (let k = 0; k <= n; k++) {
-      const q = new THREE.Vector3();
-      if (this.at(a + (b - a) * (k / n), q)) out.push(q);
-    }
-    return out;
-  }
-}
 
 export class SpaceScene {
   constructor(canvas) {
@@ -281,6 +227,8 @@ export class SpaceScene {
   /** Rebuild all data-driven geometry. Safe to call repeatedly. */
   setData(data) {
     this.data = data;
+    // Release what the last snapshot built; clear() alone only detaches it.
+    for (const o of this.dynamic.children) disposeObject(o);
     this.dynamic.clear();
     this._lineMaterials.length = 0;
     this._labels.length = 0;
@@ -291,7 +239,7 @@ export class SpaceScene {
     this._sunFallback = v(sunNow);
     // The snapshot's own Sun ephemeris (5-day steps): a 16-day time-lapse
     // moves the terminator, the Sun line and L2 the ~16° they really do.
-    this._sunTrack = data.sunArc?.length > 3 ? new Track(data.sunArc) : null;
+    this._sunTrack = data.sunArc?.length > 3 ? new Track(data.sunArc, null, SCALE) : null;
     // L2 rides the anti-Sun line at the fetcher's ratio of the Sun's distance
     // (invariant 4) — taken from the snapshot, not restated here.
     this._l2Ratio = data.l2?.distance && sunNow.distance ? data.l2.distance / sunNow.distance : null;
@@ -404,7 +352,7 @@ export class SpaceScene {
 
   _addBody(key, body, spec) {
     const group = new THREE.Group();
-    const track = new Track(body.arc, body.lookahead);
+    const track = new Track(body.arc, body.lookahead, SCALE);
     const l2 = spec.region === 'l2';
     // Earth orbiters draw about one revolution around the craft; the period
     // is measured from the ephemeris by the fetcher. L2 craft draw their
@@ -496,9 +444,11 @@ export class SpaceScene {
     const sunLive = this._sunCovers(now);
     const playing = Object.values(this.markers)
       .filter((m) => now >= m.track.start && now <= m.track.end && (!m.l2 || sunLive));
-    const ends = playing.map((m) => m.track.end);
+    // safeEnd: the loop stops one sample short of each series' end, where
+    // the interpolation has nothing beyond to lean on (track.js).
+    const ends = playing.map((m) => m.track.safeEnd);
     // An L2 craft is only on the clock while L2 is, so the Sun's ephemeris caps it too.
-    if (playing.some((m) => m.l2)) ends.push(this._sunTrack.end);
+    if (playing.some((m) => m.l2)) ends.push(this._sunTrack.safeEnd);
     return ends.length ? { start: now, end: Math.min(...ends) } : null;
   }
 
@@ -647,7 +597,10 @@ export class SpaceScene {
       updateThickLine(m.glow, behind, gradientColors(behind, 0x000000, m.spec.color));
       m.flow?.userData.setPath(behind);
     }
+    // The flow sparks ride the trail; hidden with it, or they hang on the old
+    // path (or the placeholder at Earth's centre) with no trail under them.
     m.trail.visible = m.glow.visible = behind.length > 2;
+    if (m.flow) m.flow.visible = m.trail.visible;
     m.ahead.visible = front.length > 2;
     if (m.ahead.visible) {
       updateThickLine(m.ahead, front);
@@ -894,12 +847,15 @@ export class SpaceScene {
     // computed against last frame's camera, and with damping that lag showed
     // as labels swimming off their craft while the view turned.
     this.controls.update();
-    this._keepOutOfEarth();
-    this.camera.updateMatrixWorld();
-
+    // Earth's size for this camera first, then the floor from it. The other
+    // way round the floor came from last frame's enlargement: switching from
+    // an L2 tab (Earth drawn ~2x) or All orbits (~9x) to Hubble shoved the
+    // camera thousands of km out, for good when the flight takes one frame.
     const H = Math.max(1, this.canvas.clientHeight);
     const tanHalf = Math.tan((this.camera.fov * Math.PI) / 360);
     this._fitEarth(H, tanHalf);
+    this._keepOutOfEarth();
+    this.camera.updateMatrixWorld();
     this._fitDepth();
 
 
@@ -967,7 +923,11 @@ export class SpaceScene {
   _keepOutOfEarth() {
     const floor = EARTH_R * this.earthScale * 1.01;
     const p = this.camera.position;
-    if (p.lengthSq() < floor * floor) p.setLength(floor);
+    if (p.lengthSq() >= floor * floor) return;
+    p.setLength(floor);
+    // controls.update() has already aimed the camera this frame; aim it again
+    // from where it now is, or it looks past the pivot until the next frame.
+    this.camera.lookAt(this.controls.target);
   }
 
   /** Earth at true size, unless that is smaller than EARTH_MIN_PX on screen. */
@@ -1098,11 +1058,16 @@ export class SpaceScene {
       }
       if (!chosen) {
         if (it.tier !== 'focus') { l.visible = false; continue; }
+        // The focused tag always shows; with nowhere free it takes its first
+        // slot — and still claims that space, or tags placed after it land on it.
         const [dx, dy] = slots[0];
-        chosen = [dx, dy, null];
+        chosen = [dx, dy, {
+          x0: it.sx + dx - it.wPx / 2, x1: it.sx + dx + it.wPx / 2,
+          y0: it.sy + dy - it.hPx / 2, y1: it.sy + dy + it.hPx / 2,
+        }];
       }
       const [dx, dy, r] = chosen;
-      if (r) placed.push(r);
+      placed.push(r);
       l.visible = true;
       l.material.opacity = it.alpha;
       const s = it.hPx / it.pxPerUnit; // world height that comes out at hPx
@@ -1118,13 +1083,7 @@ export class SpaceScene {
     clearTimeout(this._refit);
     clearTimeout(this._idleTimer);
     this.controls.dispose();
-    this.scene.traverse((o) => {
-      if (o.geometry) o.geometry.dispose();
-      if (o.material) {
-        const mats = Array.isArray(o.material) ? o.material : [o.material];
-        for (const mat of mats) { if (mat.map) mat.map.dispose(); mat.dispose(); }
-      }
-    });
+    disposeObject(this.scene);
     this.composer.dispose?.();
     this.renderer.dispose();
   }
