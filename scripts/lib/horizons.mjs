@@ -292,14 +292,18 @@ function withCoverage(err, coverage) {
 /**
  * Current position: the daily sample nearest now, from a 2-day window.
  *
- * When the ephemeris ends before now — Roman's short arc between JPL
- * re-issues — the window has nothing to give, and throwing here used to
- * abort the whole telescope fetch. Instead this returns the last sample
- * there is, with its own time in `t` and `stale: true`; callers must not
+ * Roman's short arc can end inside that window — before now, or later today.
+ * Either way the date-resolution window clamps to nothing (a stop pulled back
+ * a day lands on the start date), and throwing here aborted the whole
+ * telescope fetch. So whenever the window comes back empty and Horizons has
+ * said where coverage ends, read one minute-resolution sample instead: at
+ * now, or at the arc's last usable minute if that comes first. A sample from
+ * before now carries its own time in `t` and `stale: true`; callers must not
  * present it as now.
+ *
+ * `now` is a parameter only so `npm run test:horizons` can pin it.
  */
-export async function currentPosition(command) {
-  const now = new Date();
+export async function currentPosition(command, now = new Date()) {
   try {
     const { points, coverage, clamped } = await vectors(command, {
       start: new Date(now.getTime() - 86400000),
@@ -316,14 +320,18 @@ export async function currentPosition(command) {
     return { ...best, coverage, clamped };
   } catch (err) {
     const end = err.coverage?.notAfter ? parseHorizonsDate(err.coverage.notAfter) : null;
-    if (!end || end >= now) throw err;
+    if (!end) throw err;
     // The coverage limit is TDB and the request goes out in UT (~69 s
     // behind), so stay a few minutes inside it.
-    const stop = new Date(end.getTime() - 5 * 60000);
+    const last = end.getTime() - 5 * 60000;
+    const stale = last < now.getTime();
+    const stop = new Date(stale ? last : now.getTime());
     const { points, coverage } = await vectors(command, {
       start: new Date(stop.getTime() - 5 * 60000), stop, step: '5m', precise: true,
     });
-    return { ...points.at(-1), coverage: { ...err.coverage, ...coverage }, clamped: true, stale: true };
+    return {
+      ...points.at(-1), coverage: { ...err.coverage, ...coverage }, clamped: true, ...(stale ? { stale } : {}),
+    };
   }
 }
 

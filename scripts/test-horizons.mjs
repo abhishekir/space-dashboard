@@ -174,18 +174,34 @@ const ending = [];
   ending.push({ name, bad, windows: state.windows });
 }
 
-{
-  const name = 'Current position after the arc ends — last sample, flagged stale';
-  const end = new Date(Math.floor((Date.now() - 3 * 86400000) / 60000) * 60000);
+// Where the arc ends relative to now decides which path currentPosition takes.
+// A same-day end was the gap the first fix left: the daily window still
+// clamped to nothing and the error was re-thrown.
+const NOW = new Date('2026-12-09T16:40:00Z');
+const HOUR = 3600000;
+for (const [label, endsIn, expect] of [
+  ['48 h ago', -48 * HOUR, 'stale'],
+  ['1 h ago', -1 * HOUR, 'stale'],
+  ['in 1 h, same UTC day', 1 * HOUR, 'now'],
+  ['in 3 h, same UTC day', 3 * HOUR, 'now'],
+  ['in 30 h, tomorrow', 30 * HOUR, 'daily'],
+]) {
+  const name = `Current position, arc ends ${label} — ${{
+    stale: 'its last sample, flagged stale', now: 'a sample at now', daily: 'the daily sample',
+  }[expect]}`;
+  const end = new Date(NOW.getTime() + endsIn);
   const state = stubHorizons({ notBefore: LAUNCH, notAfter: hz(end) });
   let got = null;
   let err = null;
-  try { got = await currentPosition('-211'); } catch (e) { err = e; }
+  try { got = await currentPosition('-211', NOW); } catch (e) { err = e; }
   const bad = [];
   if (err) bad.push(`threw: ${err.message}`);
-  if (got && (!got.stale || !got.clamped)) bad.push(`expected stale and clamped, got ${JSON.stringify({ stale: got.stale, clamped: got.clamped })}`);
-  // Five minutes inside the TDB limit, at minute resolution.
-  const want = `${sent(new Date(end.getTime() - 600000))}..${sent(new Date(end.getTime() - 300000))}`;
+  if (got && Boolean(got.stale) !== (expect === 'stale')) bad.push(`stale: ${got.stale}`);
+  // Minute resolution, five minutes inside the TDB limit — or ending at now.
+  const at = expect === 'stale' ? end.getTime() - 300000 : NOW.getTime();
+  const want = expect === 'daily'
+    ? '2026-12-08..2026-12-10'
+    : `${sent(new Date(at - 300000))}..${sent(new Date(at))}`;
   if (state.windows.at(-1) !== want) bad.push(`last window ${state.windows.at(-1)}, expected ${want}`);
   ending.push({ name, bad, windows: state.windows });
 }

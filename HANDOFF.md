@@ -278,10 +278,12 @@ Two reviews of abhishekir/space-dashboard#1; every finding fixed except where no
   growing trails short and over-drew shrinking ones.
 - **Camera**: Earth's size is fitted before the keep-out floor, so switching from an L2 tab
   or All orbits to Hubble no longer strands the camera thousands of km out.
-- **Fetcher**: the empty-window check compares what is sent; `currentPosition` returns the
-  last real sample (`stale`, own time) when an ephemeris ends before now, instead of
-  aborting the whole fetch. Roman's L2 figures are then measured against L2 at that minute,
-  and its card says "as of". `npm run test:horizons` covers both (11 cases).
+- **Fetcher**: the empty-window check compares what is sent. When an ephemeris ends inside
+  `currentPosition`'s 2-day window — before now, or later the same UTC day (missed by the
+  first fix, caught in re-review) — it reads one minute-resolution sample (at now, or the
+  arc's last minute flagged `stale`) instead of aborting the whole fetch. Roman's L2 figures
+  are measured against L2 at its sample's own minute, and a stale card says "as of".
+  `npm run test:horizons` covers both (15 cases, arc ending 48 h ago to 30 h ahead).
 - **Page**: off-clock L2 tiles revert to the snapshot's figures; "No ephemeris past" names
   the look-ahead's end; switching back from a rocket tab mid time-lapse updates the scene
   first; negative durations clamp; a focused tag with no free slot still claims its space;

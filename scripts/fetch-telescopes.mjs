@@ -181,10 +181,12 @@ async function main() {
 
   // Distance from each observatory to the L2 point right now.
   const toL2 = (p, at = l2) => Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z);
-  // Roman's short arc can end before now (currentPosition then returns its
-  // last sample, flagged stale). Measure that sample against L2 at its own
-  // minute: L2 moves ~1° a day, so today's L2 would be weeks of drift off.
-  const romanL2 = romanNow.stale ? l2From(await vectorAt(BODIES.sun.id, romanNow.t)) : l2;
+  // Roman's short arc can end inside currentPosition's window, which then
+  // reads one minute-resolution sample (at now, or at the arc's last minute,
+  // flagged stale) instead of the daily one the Sun came from. Measure Roman
+  // against L2 at its own sample's minute: L2 moves ~1° a day, so a midnight
+  // Sun is up to ~13,000 km of drift off, and a stale sample weeks off.
+  const romanL2 = romanNow.t !== sunNow.t ? l2From(await vectorAt(BODIES.sun.id, romanNow.t)) : l2;
 
   const payload = {
     generatedAt: now.toISOString(),
