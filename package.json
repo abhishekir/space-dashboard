@@ -3,18 +3,20 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Live 3D dashboard tracking JWST, the Nancy Grace Roman Space Telescope, and SpaceX Starship.",
+  "description": "Live 3D dashboard tracking NASA and ESA space telescopes (JWST, Roman, Euclid, Hubble, Chandra, TESS, Fermi) and SpaceX's rockets.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
     "seed": "node scripts/make-seed.mjs",
     "test:horizons": "node scripts/test-horizons.mjs",
+    "test:track": "node scripts/test-track.mjs",
+    "check:tle": "node scripts/check-tle-frame.mjs",
     "summarize": "node scripts/summarize-data.mjs",
     "fetch:telescopes": "node scripts/fetch-telescopes.mjs",
-    "fetch:starship": "node scripts/fetch-starship.mjs",
+    "fetch:spacex": "node scripts/fetch-spacex.mjs",
     "fetch:news": "node scripts/fetch-news.mjs",
-    "fetch:all": "npm run fetch:telescopes && npm run fetch:starship && npm run fetch:news",
+    "fetch:all": "npm run fetch:telescopes && npm run fetch:spacex && npm run fetch:news",
     "shots": "node scripts/screenshot.mjs",
     "smoke": "node scripts/screenshot.mjs --url"
   },
@@ -23,6 +25,7 @@
   },
   "devDependencies": {
     "playwright": "^1.55.0",
+    "satellite.js": "^7.2.0",
     "vite": "^5.4.0"
   }
 }

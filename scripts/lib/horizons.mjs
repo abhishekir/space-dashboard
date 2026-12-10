@@ -23,12 +23,36 @@ const API = 'https://ssd.jpl.nasa.gov/api/horizons.api';
 export const BODIES = {
   jwst: { id: '-170', label: 'James Webb Space Telescope' },
   roman: { id: '-211', label: 'Nancy Grace Roman Space Telescope' },
+  euclid: { id: '-680', label: 'Euclid' },
+  // Earth-orbiting observatories. Verified live 2026-12-08 via the lookup API
+  // (sources hst, chandra_merged, TESS_merged). Fermi is NOT in Horizons — it
+  // comes from CelesTrak elements instead, see scripts/lib/tle.mjs.
+  hubble: { id: '-48', label: 'Hubble Space Telescope' },
+  chandra: { id: '-151', label: 'Chandra X-ray Observatory' },
+  tess: { id: '-95', label: 'Transiting Exoplanet Survey Satellite' },
   sun: { id: '10', label: 'Sun' },
   moon: { id: '301', label: 'Moon' },
 };
 
 function ymd(d) {
   return new Date(d).toISOString().slice(0, 10);
+}
+
+/**
+ * START_TIME/STOP_TIME as sent. Date-only by default; `precise` sends minutes,
+ * which a low Earth orbit needs (Hubble laps the planet in 95 minutes, so a
+ * day-resolution window says nothing about where it is). Horizons wants the
+ * spaced form quoted.
+ */
+function sentTime(d, precise) {
+  if (!precise) return ymd(d);
+  return `'${new Date(d).toISOString().slice(0, 16).replace('T', ' ')}'`;
+}
+
+/** The instant Horizons judges a sent time at: midnight for a bare date. */
+function sentInstant(s) {
+  const bare = s.replace(/'/g, '');
+  return new Date(bare.length === 10 ? `${bare}T00:00:00Z` : `${bare.replace(' ', 'T')}:00Z`);
 }
 
 function buildUrl(params) {
@@ -41,6 +65,12 @@ function buildUrl(params) {
     CSV_FORMAT: 'YES',
     VEC_TABLE: '1', // position only; we don't need velocity for rendering
     OUT_UNITS: 'KM-S',
+    // Table times in UTC rather than Horizons' default TDB, which runs ~69 s
+    // ahead. At L2 that is a few km and never mattered; in low Earth orbit at
+    // 7.6 km/s it put Hubble 525 km off where its timestamp said — caught by
+    // scripts/check-tle-frame.mjs. START/STOP are read as UTC too. Coverage
+    // limits in error text stay TDB; the clamp margins absorb the difference.
+    TIME_TYPE: 'UT',
     ...params,
   });
   return `${API}?${qs}`;
@@ -78,7 +108,7 @@ const MONTHS = {
   JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11,
 };
 
-/** "2026-AUG-30 11:59:09.1827" -> Date (treated as UTC; TDB/UTC differ by ~70s, irrelevant here) */
+/** "2026-AUG-30 11:59:09.1827" -> Date, as UTC (table rows are UTC via TIME_TYPE; coverage limits are TDB, ~69 s off) */
 function parseHorizonsDate(s) {
   const m = s.match(/([0-9]{4})-([A-Z]{3})-([0-9]{2})\s+([0-9]{2}):([0-9]{2}):([0-9.]+)/i);
   if (!m) return null;
@@ -140,11 +170,12 @@ async function rawQuery(params, { attempts = 3 } = {}) {
  * @param {Date|string} opts.stop
  * @param {string} opts.step   Horizons step, e.g. '1d', '6h'
  * @param {boolean} opts.clamp Retry inside the reported coverage window on a range error.
+ * @param {boolean} opts.precise Send minute-resolution times instead of dates.
  * @returns {Promise<{points: Array<{t: string, x: number, y: number, z: number}>,
  *                    coverage: {notBefore: string|null, notAfter: string|null},
  *                    clamped: boolean, clampedStart: boolean, clampedEnd: boolean}>}
  */
-export async function vectors(command, { start, stop, step = '1d', clamp = true } = {}) {
+export async function vectors(command, { start, stop, step = '1d', clamp = true, precise = false } = {}) {
   let startD = new Date(start);
   let stopD = new Date(stop);
   let clampedStart = false;
@@ -156,10 +187,14 @@ export async function vectors(command, { start, stop, step = '1d', clamp = true 
   let lastError = '';
 
   for (let attempt = 0; attempt < 4; attempt++) {
-    // What actually goes on the wire. ymd() truncates to midnight, and every
-    // comparison below has to be made against these, not against startD/stopD.
-    const sentStart = ymd(startD);
-    const sentStop = ymd(stopD);
+    // What actually goes on the wire. sentTime() truncates (to midnight, or to
+    // the minute), and every comparison below has to be made against these,
+    // not against startD/stopD.
+    const sentStart = sentTime(startD, precise);
+    const sentStop = sentTime(stopD, precise);
+    // How far inside a reported limit to retry: a day at date resolution, a
+    // minute at minute resolution.
+    const margin = precise ? 60000 : 86400000;
 
     const text = await rawQuery({
       COMMAND: command,
@@ -216,16 +251,16 @@ export async function vectors(command, { start, stop, step = '1d', clamp = true 
       // Compare against the truncated value we sent: startD may sit inside the
       // window (12:30) while the date we sent (00:00) does not, which is exactly
       // the case for Roman, whose ephemeris begins 11:59:09 on its launch day.
-      // +1 day so the first sample is safely inside the window.
-      if (lim && lim >= new Date(`${sentStart}T00:00:00Z`)) {
-        startD = new Date(lim.getTime() + 86400000);
+      // One margin (a day, or a minute) so the first sample is safely inside.
+      if (lim && lim >= sentInstant(sentStart)) {
+        startD = new Date(lim.getTime() + margin);
         clampedStart = true;
       }
     }
     if (cov.notAfter) {
       const lim = parseHorizonsDate(cov.notAfter);
-      if (lim && lim <= new Date(`${sentStop}T00:00:00Z`)) {
-        stopD = new Date(lim.getTime() - 86400000);
+      if (lim && lim <= sentInstant(sentStop)) {
+        stopD = new Date(lim.getTime() - margin);
         clampedEnd = true;
       }
     }
@@ -233,34 +268,80 @@ export async function vectors(command, { start, stop, step = '1d', clamp = true 
     if (startD.getTime() === prevStart && stopD.getTime() === prevStop) {
       // Nothing moved, so the next attempt would re-send an identical request.
       // Fail loudly with what Horizons actually said rather than spinning.
-      throw new Error(
+      throw withCoverage(new Error(
         `Horizons rejected ${command} for ${sentStart}..${sentStop} and the window `
         + `did not move: ${lastError}`,
-      );
+      ), coverage);
     }
-    if (startD >= stopD) {
-      throw new Error(`Horizons coverage for ${command} is empty after clamping`);
+    // Judged on what would go on the wire, like the clamps above: a stop pulled
+    // back to 12:58 still sits after a 06:00 start, but both are sent as the
+    // same date, and Horizons answers "start must be earlier than stop".
+    if (sentInstant(sentTime(startD, precise)) >= sentInstant(sentTime(stopD, precise))) {
+      throw withCoverage(new Error(`Horizons coverage for ${command} is empty after clamping`), coverage);
     }
   }
-  throw new Error(`Horizons: could not find a valid window for ${command}: ${lastError}`);
+  throw withCoverage(new Error(`Horizons: could not find a valid window for ${command}: ${lastError}`), coverage);
 }
 
-/** Single current position. Uses a 2-day window and takes the first row. */
-export async function currentPosition(command) {
-  const now = new Date();
-  const { points, coverage, clamped } = await vectors(command, {
-    start: new Date(now.getTime() - 86400000),
-    stop: new Date(now.getTime() + 86400000),
-    step: '1d',
-  });
-  // pick the sample nearest to now
-  let best = points[0];
-  let bestDt = Infinity;
-  for (const p of points) {
-    const dt = Math.abs(new Date(p.t) - now);
-    if (dt < bestDt) { bestDt = dt; best = p; }
+/** Attach the coverage learned so far, so a caller can still use what exists. */
+function withCoverage(err, coverage) {
+  err.coverage = { ...coverage };
+  return err;
+}
+
+/**
+ * Current position: the daily sample nearest now, from a 2-day window.
+ *
+ * Roman's short arc can end inside that window — before now, or later today.
+ * Either way the date-resolution window clamps to nothing (a stop pulled back
+ * a day lands on the start date), and throwing here aborted the whole
+ * telescope fetch. So whenever the window comes back empty and Horizons has
+ * said where coverage ends, read one minute-resolution sample instead: at
+ * now, or at the arc's last usable minute if that comes first. A sample from
+ * before now carries its own time in `t` and `stale: true`; callers must not
+ * present it as now.
+ *
+ * `now` is a parameter only so `npm run test:horizons` can pin it.
+ */
+export async function currentPosition(command, now = new Date()) {
+  try {
+    const { points, coverage, clamped } = await vectors(command, {
+      start: new Date(now.getTime() - 86400000),
+      stop: new Date(now.getTime() + 86400000),
+      step: '1d',
+    });
+    // pick the sample nearest to now
+    let best = points[0];
+    let bestDt = Infinity;
+    for (const p of points) {
+      const dt = Math.abs(new Date(p.t) - now);
+      if (dt < bestDt) { bestDt = dt; best = p; }
+    }
+    return { ...best, coverage, clamped };
+  } catch (err) {
+    const end = err.coverage?.notAfter ? parseHorizonsDate(err.coverage.notAfter) : null;
+    if (!end) throw err;
+    // The coverage limit is TDB and the request goes out in UT (~69 s
+    // behind), so stay a few minutes inside it.
+    const last = end.getTime() - 5 * 60000;
+    const stale = last < now.getTime();
+    const stop = new Date(stale ? last : now.getTime());
+    const { points, coverage } = await vectors(command, {
+      start: new Date(stop.getTime() - 5 * 60000), stop, step: '5m', precise: true,
+    });
+    return {
+      ...points.at(-1), coverage: { ...err.coverage, ...coverage }, clamped: true, ...(stale ? { stale } : {}),
+    };
   }
-  return { ...best, coverage, clamped };
+}
+
+/** Position at a given minute (UT), e.g. the Sun at the moment of a stale sample. */
+export async function vectorAt(command, at) {
+  const start = new Date(Math.floor(new Date(at).getTime() / 60000) * 60000);
+  const { points } = await vectors(command, {
+    start, stop: new Date(start.getTime() + 60000), step: '1m', precise: true,
+  });
+  return points[0];
 }
 
 export function magnitude(p) {

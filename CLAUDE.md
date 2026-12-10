@@ -3,8 +3,8 @@
 Project memory for Claude Code. Read `HANDOFF.md` once at the start of a fresh session
 for current state and the task queue. `README.md` is the human-facing doc.
 
-**Deep Field** — a live 3D dashboard for JWST, the Nancy Grace Roman Space Telescope, and
-SpaceX Starship. Vanilla JS + Vite + Three.js. No framework, no runtime dependencies beyond
+**Deep Field** — a live 3D dashboard for JWST, the Nancy Grace Roman Space Telescope, Euclid,
+Hubble, Chandra, TESS and Fermi, and SpaceX's Falcon 9, Falcon Heavy and Starship. Vanilla JS + Vite + Three.js. No framework, no runtime dependencies beyond
 `three`.
 
 ---
@@ -20,6 +20,8 @@ npm run smoke <url>    # smoke-test a deployed URL
 npm run fetch:all      # refresh all three data snapshots
 npm run seed           # regenerate the committed seed snapshot
 npm run test:horizons  # offline test of the Horizons coverage-window clamp
+npm run test:track     # offline test of the page's interpolation between ephemeris samples
+npm run check:tle      # live: Fermi's TLE→ecliptic conversion vs Horizons, via Hubble
 ```
 
 `npm run shots` needs `npx playwright install chromium` once.
@@ -42,7 +44,8 @@ Do not undo these without a deliberate reason. Each exists because the alternati
 3. **One reference frame everywhere: Ecliptic of J2000.0, geocentric (`CENTER=500@399`).**
    Spacecraft, Sun and the derived L2 point all come from Horizons in that frame. Mixing in an
    equatorial (`REF_PLANE=FRAME`) vector produces a plot that looks plausible and is wrong by
-   the 23.4° obliquity.
+   the 23.4° obliquity. The one non-Horizons body, Fermi (TLE, TEME frame), is converted in
+   `scripts/lib/tle.mjs`; `npm run check:tle` must stay within a few km.
 
 4. **L2 is computed from the live Sun vector**, not hardcoded. It sits on the anti-Sun line at
    `1.00038%` of the Sun's current distance. Hardcoding 1.5e6 km introduces a ~25,000 km
@@ -53,13 +56,20 @@ Do not undo these without a deliberate reason. Each exists because the alternati
    panel. This applies to seed data too: `scripts/make-seed.mjs` contains real captured
    ephemeris rows, not plausible-looking ones.
 
-6. **The 3D view states its own exaggerations.** Earth is drawn ~9× oversized and spacecraft are
-   symbolic markers; the location cards say so. If you change `EARTH_DRAW_RADIUS`, the stated
-   factor updates automatically via `EARTH_EXAGGERATION` — keep that link intact.
+6. **The 3D view states its own exaggerations.** All seven telescopes share one scene
+   (`SpaceScene`). Earth is drawn at **true** size, held at `EARTH_MIN_PX` on screen only once
+   the camera is so far out it would be smaller — the zoom at which low orbits are inside those
+   pixels anyway. Every telescope is a simplified model at one shared scale
+   (`CRAFT_SCALE` in `models.js`, ~6,000×). The location cards state both through `SCALE_NOTE` in
+   `main.js`, built from those constants — keep that link intact — and say the roll about the
+   Sun line is illustrative. (The L2 view used to draw Earth ~9× at every zoom; that swallowed
+   Hubble's and Fermi's orbits at 1.08 R, which is why the views were once separate.)
 
-7. **Starship's ground track is labelled a *planned* profile.** No public live telemetry feed
-   exists. Launch timing and status are live from LL2; the trajectory is computed. Do not let
-   the copy imply otherwise.
+7. **Rocket ground tracks are computed, never presented as tracked.** No public live telemetry
+   feed exists for any SpaceX vehicle. Launch timing and status are live from LL2; a track is
+   drawn only when the orbit class fixes the inclination (SSO, polar, GTO/GEO due east;
+   Starship's due-east profile) and otherwise the view says it will not guess one —
+   `RocketScene.inclinationFor()`. Do not let the copy imply otherwise.
 
 ---
 
@@ -80,6 +90,75 @@ Do not undo these without a deliberate reason. Each exists because the alternati
 - Coverage bounds appear **only in error responses**. The successful reply that ends the retry
   loop says nothing about the window, so carry the bounds across attempts or they come back
   null.
+
+- **Horizons table times are TDB unless `TIME_TYPE=UT`.** TDB runs ~69 s ahead of UTC —
+  invisible at L2, 525 km of along-track error for Hubble. `buildUrl` sends `TIME_TYPE=UT`;
+  coverage limits in error text are still TDB, which the clamp margins absorb.
+- Low-orbit arcs need **minute-resolution** windows (`vectors(..., { precise: true })`, sent as
+  `'YYYY-MM-DD HH:MM'`, quoted). The clamp compares against the sent minute, as with dates.
+
+**Earth-orbit telescopes**
+- **Fermi is not in Horizons** (lookup finds only asteroid 8103 Fermi). It comes from CelesTrak
+  elements for NORAD 33053 via SGP4 (`satellite.js`, a dev/CI dependency only).
+- **CelesTrak answers repeat requests with HTTP 500 and a valid JSON body.** Judge by the body.
+- The page moves every craft (the L2 ones too) along its arc by the **scene clock** and hides
+  it outside the arc — never extrapolate. An L2 craft is on the clock only while the
+  snapshot's `sunArc` also reaches it (L2 follows the Sun); otherwise, in real time, it stands
+  at its snapshot position and its tiles keep the snapshot's figures. The committed seed's Sun
+  stops months before its JWST arc does — clocking the craft alone put it against an L2 from
+  another season. Orbit figures (period, perigee, apogee, inclination) are measured from
+  the arc by `scripts/lib/orbit.mjs`, not quoted: TESS ran ~12.8 days when added, not the
+  13.7 nominal.
+- Models are drawn after bloom with depth cleared (`renderOverlay`). Here craft pass behind
+  Earth, so `SpaceScene` puts a **depth-only Earth occluder on `MODEL_LAYER`**; labels of
+  occluded craft are hidden by a ray test. Remove either and craft float over the planet. Both
+  scale with Earth's minimum-size enlargement.
+- **The time-lapse runs on predicted ephemeris, never extrapolation.** Each body carries a
+  `lookahead` (`{start, stepMinutes, xyz}` flat, 0.1 km) out to `LOOKAHEAD_HOURS` (16 days);
+  `SpaceScene.simNow()` is the only clock the scene reads, and at speed it loops back to now
+  one sample short of the end (`Track.safeEnd`) of the shortest ephemeris of the craft on
+  screen. L2 and the Sun line follow the snapshot's `sunArc` at that clock. Seed data has no
+  look-ahead, so the toggle is disabled when nothing live has a future — that is correct, not
+  a bug.
+- **`Track` (`src/scene/track.js`) interpolates in time, not per sample.** Cubic Hermite with
+  five-point tangents from the samples' real times. Uniform Catmull-Rom, which it replaced,
+  put Hubble 70 km off with a 22% speed error at the 3→5-minute arc/look-ahead join and
+  171 km off at a series' end; three-point tangents alone still cost 0.6–1.8% of speed,
+  which the tiles show. Sample steps are set by what this needs (Chandra's perigee: 15
+  minutes, not 30). `npm run test:track` guards both, against an analytic orbit.
+- **Click-to-select is screen-space**, `attachPicking()` in `common.js`: nearest projected
+  marker within max(26 px, the model's projected radius), and only a click (≤6 px, <600 ms)
+  counts, so orbiting the camera never switches tabs.
+- **Every craft keeps a tag, placed in screen space** (`_layoutLabels`): focused first, then by
+  priority, each in the first free slot around its anchor; a tag with no free slot hides, and
+  Earth's disk is an obstacle. Zoomed out, Hubble and Fermi share Earth's pixels and the three
+  L2 craft overlap — fixed world offsets stacked them illegibly.
+- **Anything that reads the camera runs after `controls.update()`** in `render()`. Labels,
+  marker sizes, near/far and the occlusion test used to run before it, a frame stale, and with
+  damping the tags swam off their craft while the view turned.
+- **One camera spans five orders of magnitude**, so per frame: near from the target distance;
+  far, the sky's scale and the Sun's distance from the camera's distance to everything. A sky
+  of fixed radius ends up in front of Earth from the far end of the zoom, and a Sun at a fixed
+  distance from the camera lands in front of Earth once the camera backs past it. Flights
+  interpolate distance in log space, or they hang far out and lurch in at the end.
+- **Trails that fade by colour must be additive** (`makeThickLine({ additive: true })`). With
+  normal blending a gradient to black is an opaque dark line — a stripe across the sunlit Earth.
+  Earth-orbiter trails also fade once their whole loop is a few dozen pixels: from far out the
+  four summed into a white knot over the planet.
+- **Dash sizes are world units**, so set them from the path (`_dash`): a fixed 600 km dash was
+  sub-pixel along TESS's orbit from any wide view and shimmered as the camera turned.
+
+**Launch Library 2**
+- **LL2 silently ignores filters it doesn't support** — `rocket__configuration__id__in=…` among
+  them — and answers as if unfiltered, with every provider's launches. Only filters verified
+  live are used in `fetch-spacex.mjs` (`lsp__id=121`, `rocket__configuration__id=N`, `search=`),
+  and every list is re-checked client-side by rocket family. Test a new filter by checking
+  `count` against an unfiltered call before trusting it.
+- **"Upcoming" keeps a launch for a while after liftoff.** `next` excludes anything already in
+  the history or with a flown status, or the countdown shows a launch that has happened.
+- LL2 fills unassigned boosters and landings with placeholders ("Unknown FH", "Unknown (N/A)");
+  the fetcher and UI treat those as not-yet-assigned.
+- Budget: 4 requests per run, 8/hour at the 30-minute schedule. Iterate with `LL2_DEV=1`.
 
 **Three.js**
 - `THREE.Line` ignores `linewidth` on nearly every platform (ANGLE/D3D clamps to 1px).
@@ -104,9 +183,32 @@ Do not undo these without a deliberate reason. Each exists because the alternati
   always ≤ 0 and a front-face Fresnel term is stuck at a constant. The atmosphere rendered as a
   flat hard ring for this reason, hidden while heavy bloom smeared it.
 - **Bloom blurs the finished frame**, so nothing drawn inside the composer can sit cleanly on
-  top of a bright line. Labels are on `LABEL_LAYER` and drawn after it by `renderLabels()`.
+  top of a bright line. Labels are on `LABEL_LAYER`, and spacecraft/vehicle models on
+  `MODEL_LAYER`, both drawn after it by `renderOverlay()`. Models were moved there to kill glare:
+  sunlit shield and steel sit far above any threshold that still lets trails glow. **Lights that
+  should reach a model must `layers.enable(MODEL_LAYER)`**, or it renders unlit.
   Bloom thresholds are per scene and, in the Starship scene, per mode — a globe filling the
   frame is almost all above the vehicle's 0.22.
+
+- **The composer renders into its own target, so the canvas's `antialias` does nothing.**
+  `createComposer` passes a `samples: 4` HalfFloat target; without it every edge is aliased.
+- **`SpaceScene` sets `camera.up = +Z` before creating OrbitControls** (ecliptic north). With
+  the default +Y the idle orbit wobbles on a tilted axis. The Starship globe instead rotates
+  Earth-fixed +Z onto world +Y.
+- **Earth is real NASA imagery in `public/textures/`, served by the site itself** — never a
+  third-party URL (invariant 1). `createEarth` works in Earth-fixed coordinates (+Z north,
+  +X Greenwich; `SphereGeometry` is turned +90° about X to match). `SpaceScene` orients it with
+  obliquity + `earthRotationAngle()`; the Starship profile is lit by
+  `sunDirectionEarthFixed()` at the snapshot's NET. Keep both — they are what make the
+  continents and terminator true rather than decorative.
+- **Telescope attitude is not decorative.** `models.js` builds both in a body frame (+X boresight,
+  −Y toward the Sun) and `orientToSun()` puts the shield normal on the Sun vector from each
+  spacecraft. Don't reintroduce a spin or a fixed rotation.
+- The Milky Way and starfield are generated in galactic coordinates and rotated by
+  `GALACTIC_TO_ECLIPTIC`, so the band is where it really is. That rotation lives on an inner
+  group with `matrixAutoUpdate` off; `createSky()` returns an outer group so it can be moved.
+  Setting `position` on the rotated group itself is silently ignored — the sky stopped
+  following the camera that way, and stars slid with parallax as the view turned.
 
 **CSS**
 - `#tabs` carries `flex: 1` (flex-basis `0%`) in the base rule, which beats `width: 100%` in the
@@ -117,6 +219,8 @@ Do not undo these without a deliberate reason. Each exists because the alternati
 **Headless rendering**
 - Under SwiftShader the render loop can starve the main thread, so DOM assertions need long
   timeouts (tens of seconds), not fixed sleeps. Real GPUs are instant.
+- `npm run shots` opens the page with `reducedMotion: 'reduce'`, which skips the L2 fly-in.
+  Under SwiftShader the flight is still running at capture time otherwise.
 - Chromium hangs on `goto` if background network calls to Google endpoints are blocked. The
   launch flags in `scripts/screenshot.mjs` disable them; keep them.
 

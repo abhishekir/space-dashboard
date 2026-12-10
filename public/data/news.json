@@ -1,11 +1,791 @@
 {
-  "generatedAt": "2026-09-20T08:00:00.000Z",
-  "seeded": true,
-  "seedNote": "Placeholder so the panels render on first clone. `npm run fetch:news` replaces this with the live Spaceflight News API feed.",
+  "generatedAt": "2026-12-08T20:44:17.243Z",
   "source": "https://api.spaceflightnewsapi.net/v4",
   "feeds": {
-    "jwst": [],
-    "roman": [],
-    "starship": []
+    "jwst": [
+      {
+        "id": 40959,
+        "title": "Webb Reveals New Details in Supernova Remnant",
+        "url": "https://www.nasa.gov/image-article/webb-reveals-new-details-in-supernova-remnant/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2026/11/cas-a-webb-miri.png",
+        "newsSite": "NASA",
+        "summary": "NASA’s James Webb Space Telescope reveals the hot dust that makes up Cassiopeia A (Cas A) in this high-resolution, mid-infrared image released on Nov. 23, 2026. Remnants like these are the clouds of gas and dust that remain following the explosion of a massive star and will eventually seed a new generation of stars and […]",
+        "publishedAt": "2026-11-24T16:51:27Z"
+      },
+      {
+        "id": 40939,
+        "title": "NASA’s Webb Shows How Supernova Dust Chronicles Star Evolution",
+        "url": "https://science.nasa.gov/missions/webb/nasas-webb-shows-how-supernova-dust-chronicles-star-evolution/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/webb/science/2026/11/STScI-01M6PRXJ9A7S81CH1C9SJP1MB0.jpg",
+        "newsSite": "NASA",
+        "summary": "NASA’s James Webb Space Telescope has painted a vibrant tapestry of the legendary supernova remnant Cassiopeia A (Cas A). Remnants like these are the clouds of gas and dust that remain following the explosion of a massive star and will eventually seed a new generation of stars and planets. This high-resolution, mid-infrared observation from Webb […]",
+        "publishedAt": "2026-11-23T15:00:00Z"
+      },
+      {
+        "id": 40888,
+        "title": "NASA Data Clinches First-of-Its-Kind Stellar Merger",
+        "url": "https://science.nasa.gov/missions/webb/nasa-data-clinches-first-of-its-kind-stellar-merger/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/webb/science/2026/11/STScI-01M6GTRN4J7R6FEJ4AJXM567QT.jpg",
+        "newsSite": "NASA",
+        "summary": "Researchers recently identified a first of its kind: A star slightly less massive than the Sun spiraled into and merged with a puffy supergiant star at the outskirts of our neighboring Andromeda galaxy. They nicknamed the newly single, potentially “rejuvenated” star Bao. Their NASA-funded discovery was then bolstered by quick-turn observations from NASA’s James Webb […]",
+        "publishedAt": "2026-11-18T16:00:00Z"
+      },
+      {
+        "id": 40660,
+        "title": "NASA’s James Webb Space Telescope Captures Eerie Cat’s Head",
+        "url": "https://www.nasa.gov/image-article/nasas-james-webb-space-telescope-captures-eerie-cats-head/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2026/10/full-res-for-display.png",
+        "newsSite": "NASA",
+        "summary": "Intricate structures within the Cat’s Head Nebula are illuminated in this mid-infrared view from NASA’s James Webb Space Telescope released on Oct. 29, 2026. The distinctive “cat’s head” shape of the nebula was likely sculpted over time by the intense ultraviolet radiation and winds from massive stars in the Carina Nebula. As this stellar feedback […]",
+        "publishedAt": "2026-10-30T15:56:26Z"
+      },
+      {
+        "id": 40636,
+        "title": "Ghostly Cat’s Head Nebula Lurks Within Sight of NASA’s Hubble, Webb",
+        "url": "https://science.nasa.gov/missions/hubble/ghostly-cats-head-nebula-lurks-within-sight-of-nasas-hubble-webb/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/hubble/releases/2026/10/STScI-01M4BZ6G5147CKYXY9C9SY3D9F.jpg",
+        "newsSite": "NASA",
+        "summary": "Like a spectral form rising out of a cold mist, NASA’s Hubble and James Webb Space Telescopes have captured a hauntingly dynamic star-forming scene. It lies within the vast Carina Nebula, a diffuse star-forming region located about 7,500 light-years away from Earth. The small, select area both telescopes observed is nicknamed the Cat’s Head Nebula […]",
+        "publishedAt": "2026-10-29T14:01:01Z"
+      },
+      {
+        "id": 40635,
+        "title": "Ghostly Cat’s Head Nebula lurks within sight of Hubble and Webb",
+        "url": "https://www.esa.int/Science_Exploration/Space_Science/Webb/Ghostly_Cat_s_Head_Nebula_lurks_within_sight_of_Hubble_and_Webb",
+        "imageUrl": "https://www.esa.int/var/esa/storage/images/esa_multimedia/images/2026/10/cat_s_head_nebula_hubble_wfc3_webb_nircam_and_webb_miri_images/27592599-1-eng-GB/Cat_s_Head_Nebula_Hubble_WFC3_Webb_NIRCam_and_Webb_MIRI_images_card_full.jpg",
+        "newsSite": "ESA",
+        "summary": "The NASA/ESA Hubble and the NASA/ESA/CSA James Webb Space Telescopes recently stared at an eerie star-forming scene within the Carina Nebula, a massive gas and dust cloud located approximately 7500 light-years away from Earth. The two telescopes offer complementary views of the shadowy form, nicknamed the Cat’s Head Nebula, which reflects the 'magical'' process of star formation. Hubble’s visible-light view shows the cat as a dark, elongated dust pillar and hints of young forming stars, while Webb’s infrared-light imagery unveils many stars and other hidden details.",
+        "publishedAt": "2026-10-29T14:00:00Z"
+      },
+      {
+        "id": 40492,
+        "title": "Webb Captures Stellar Jets",
+        "url": "https://www.nasa.gov/image-article/webb-captures-stellar-jets/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2026/10/55572978759-545472774e-o.png",
+        "newsSite": "NASA",
+        "summary": "An image from NASA’s James Webb Space Telescope released on Oct. 6, 2026, reveals a cauldron of cosmic creation. Webb has unveiled numerous stars formerly hidden by clouds of dust in a stellar nursery known as NGC 7129, which resides about 3,300 light-years from Earth. Learn more about this region – and tour it in […]",
+        "publishedAt": "2026-10-20T14:44:09Z"
+      },
+      {
+        "id": 40571,
+        "title": "In 1965 an astronaut smuggled a corned beef sandwich into orbit, and NASA’s chief asked if he should be disciplined",
+        "url": "https://spacedaily.com/gemini-iii-corned-beef-sandwich-john-young-james-webb-disciplined/",
+        "imageUrl": "https://spacedaily.com/wp-content/uploads/2026/10/gemini-iii-grissom-young-crew-insertion-nasa-s65-24729.jpg",
+        "newsSite": "SpaceDaily",
+        "summary": "John Young's hidden corned beef sandwich on Gemini III reached NASA's budget hearings, where James Webb called it an inadequate performance and Robert Gilruth defended the crew.\nThe post In 1965 an astronaut smuggled a corned beef sandwich into orbit, and NASA’s chief asked if he should be disciplined appeared first on Space Daily.",
+        "publishedAt": "2026-10-19T17:00:00Z"
+      },
+      {
+        "id": 39682,
+        "title": "APOD: 2026 August 26 – JWST Images The Lion’s Head Nebula",
+        "url": "https://science.nasa.gov/image-article/apod-2026-august-26-jwst-images-the-lions-head-nebula/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/webb/science/2026/08/STScI-01KX6D0XBHSYP7Q1EM5QTC43RP.png",
+        "newsSite": "NASA",
+        "summary": "APOD Science APOD APOD: 2026 August 26 – JWST… Today’s APOD Archive Submissions Index Search Calendar RSS Education About Discuss   APOD Astronomy Picture of the Day Discover the cosmos! Each day a different image or photograph of our fascinating universe is featured, along with a brief explanation written by a professional astronomer. JWST Images […]",
+        "publishedAt": "2026-08-26T04:05:00Z"
+      },
+      {
+        "id": 36087,
+        "title": "JWST study links sulfur rich gas giants to core growth in distant HR 8799 system",
+        "url": "https://www.spacedaily.com/reports/JWST_study_links_sulfur_rich_gas_giants_to_core_growth_in_distant_HR_8799_system_999.html",
+        "imageUrl": "https://www.spxdaily.com/images-bg/ucsd-gas-giant-planet-formation-hr-8799-system-bg.jpg",
+        "newsSite": "SpaceDaily",
+        "summary": "Los Angeles CA (SPX) Feb 10, 2026\r\n\r\n\r\nGas giants are large planets composed mainly of hydrogen and helium with dense cores but no solid surfaces. Astronomers have long debated how the most massive of these worlds form and where the boundary lies between true planets and brown dwarfs. A new investigation of the HR 8799 planetary system using the James Webb Space Telescope provides key evidence that even very massive gas giants can gr",
+        "publishedAt": "2026-02-10T07:40:55Z"
+      }
+    ],
+    "roman": [
+      {
+        "id": 41087,
+        "title": "APOD: 2026 December 8 – Carina Nebula Complex from Roman Space Telescope",
+        "url": "https://science.nasa.gov/image-article/apod-2026-december-8-carina-nebula-complex-from-roman-space-telescope/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/cds/apod/apod/2026/december/Carina_Roman_2000.jpg",
+        "newsSite": "NASA",
+        "summary": "APOD Science APOD APOD: 2026 December 8 –… Today’s APOD Archive Submissions Index Search Calendar RSS Education About Discuss   APOD Astronomy Picture of the Day Discover the cosmos! Each day a different image or photograph of our fascinating universe is featured, along with a brief explanation written by a professional astronomer. Carina Nebula Complex […]",
+        "publishedAt": "2026-12-08T08:16:43Z"
+      },
+      {
+        "id": 41086,
+        "title": "NASA unveils breathtaking first images from the Nancy Grace Roman Space Telescope",
+        "url": "https://www.nasaspaceflight.com/2026/12/roman-first-images/",
+        "imageUrl": "https://www.nasaspaceflight.com/wp-content/uploads/2026/12/romanfirstimages.jpg",
+        "newsSite": "NASASpaceflight",
+        "summary": "On Aug. 31, NASA’s Nancy Grace Roman Space Telescope lifted off from the Kennedy Space…\nThe post NASA unveils breathtaking first images from the Nancy Grace Roman Space Telescope appeared first on NASASpaceFlight.com.",
+        "publishedAt": "2026-12-08T02:45:00Z"
+      },
+      {
+        "id": 41085,
+        "title": "NASA Rejoices in First Images from Roman Space Telescope",
+        "url": "https://spacepolicyonline.com/news/nasa-rejoices-in-first-images-from-roman-space-telescope/",
+        "imageUrl": "https://spacepolicyonline.com/wp-content/uploads/2026/12/Roman-collage-300x169.webp",
+        "newsSite": "SpacePolicyOnline.com",
+        "summary": "NASA revealed the first images from the Nancy Grace Roman Space Telescope today, rejoicing not only in what they’ve seen so far, but what lies ahead. Roman just arrived at […]",
+        "publishedAt": "2026-12-07T23:27:11Z"
+      },
+      {
+        "id": 41084,
+        "title": "NASA’s Roman Space Telescope First Images Revealed",
+        "url": "https://www.nasa.gov/image-article/nasas-roman-space-telescope-first-images-revealed/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2026/12/acd26-0161-022.jpg",
+        "newsSite": "NASA",
+        "summary": "NASA administrator Jared Isaacman presents one of the first images from NASA’s Nancy Grace Roman Space Telescope to the American Geophysical Union (AGU) audience in this Dec. 7, 2026, photo. The billion-pixel image of the Carina Nebula shows how Roman can obtain some of the largest and most detailed views yet of celestial scenes in […]",
+        "publishedAt": "2026-12-07T23:12:16Z"
+      },
+      {
+        "id": 41083,
+        "title": "First images from NASA’s Roman Telescope capture unprecedented detail of the cosmos",
+        "url": "https://spaceflightnow.com/2026/12/07/first-images-from-nasas-roman-telescope-capture-unprecedented-detail-of-the-cosmos/",
+        "imageUrl": "https://live.staticflickr.com/65535/55695938833_95ebad448c_k.jpg",
+        "newsSite": "Spaceflight Now",
+        "summary": "Roman's 2.4-meter (7.9-foot) primary mirror is the same size as the Hubble Space Telescope's, and its images are comparably sharp. But each frame from its 300-megapixel Wide Field Instrument covers more sky than the full moon — a field of view at least 100 times Hubble's, which lets Roman survey the sky roughly 1,000 times faster, according to NASA. ",
+        "publishedAt": "2026-12-07T22:45:02Z"
+      },
+      {
+        "id": 41075,
+        "title": "NASA Releases First Images From Nancy Grace Roman Space Telescope",
+        "url": "https://www.nasa.gov/news-release/nasa-releases-first-images-from-nancy-grace-roman-space-telescope/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2026/12/roman-first-7.jpg",
+        "newsSite": "NASA",
+        "summary": "Seven new views from NASA’s Nancy Grace Roman Space Telescope showcase the power of rapidly surveying the universe in high resolution and prove new technologies that ultimately will be used to directly image planets outside our solar system. These first images were unveiled Monday at the American Geophysical Union Annual Meeting in San Francisco. “The […]",
+        "publishedAt": "2026-12-07T20:37:09Z"
+      },
+      {
+        "id": 41077,
+        "title": "NASA’s Roman Reveals Milky Way Heart, Home of Monster Black Hole",
+        "url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-reveals-milky-way-heart-home-of-monster-black-hole/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/rst/releases/2026/12/STScI-01M91239P2E7R443PXVB8R7Y3H.jpg",
+        "newsSite": "NASA",
+        "summary": "A new image from NASA’s Nancy Grace Roman Space Telescope showcases a large chunk of the band of the Milky Way, our edge-on view of our own spiral galaxy. The mosaic released Monday is a snapshot of future Milky Way movies Roman will make on the hunt for a dizzying array of planets.",
+        "publishedAt": "2026-12-07T20:36:13Z"
+      },
+      {
+        "id": 41080,
+        "title": "NASA’s Roman Successfully Masks Glare of Nearby Star Beta Carinae",
+        "url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-successfully-masks-glare-of-nearby-star-beta-carinae/",
+        "imageUrl": "https://assets.science.nasa.gov/content/dam/science/missions/rst/science/first-images/beta-carinae/4932fa03-92ec-4e1f-89ed-a48a3c7ceb8e.gif",
+        "newsSite": "NASA",
+        "summary": "See a display of the starlight suppressing prowess from NASA’s Nancy Grace Roman Space Telescope. Using the Coronagraph Instrument, astronomers cancelled out nearly all of the light from nearby star Beta Carinae.",
+        "publishedAt": "2026-12-07T20:31:28Z"
+      },
+      {
+        "id": 41081,
+        "title": "NASA’s Roman Captures Oddball Stars Blinking in Large Magellanic Cloud",
+        "url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-captures-oddball-stars-blinking-in-large-magellanic-cloud/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/rst/releases/2026/12/STScI-01M9156ZBWMDGWC0AP3K21FE14.jpg",
+        "newsSite": "NASA",
+        "summary": "The Large Magellanic Cloud, imaged here by NASA’s Nancy Grace Roman Space Telescope, is a satellite galaxy of our Milky Way. The Roman team targeted it for calibration purposes, and then spent a little extra observation time to reveal its dense “bar” of stars in all its glory.",
+        "publishedAt": "2026-12-07T20:31:11Z"
+      },
+      {
+        "id": 41082,
+        "title": "NASA’s Roman Sees Stellar Melting Pot in Carina Nebula Complex",
+        "url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-sees-stellar-melting-pot-in-carina-nebula-complex/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/rst/releases/2026/12/STScI-01M8QASRQ19V6D7AZ4B0ME18WQ.jpg",
+        "newsSite": "NASA",
+        "summary": "Explore this billion-pixel image taken by NASA’s Nancy Grace Roman Space Telescope, capturing a star-studded section of the Carina Nebula Complex. Roman assembled this high-resolution mini mosaic in just 9 hours.",
+        "publishedAt": "2026-12-07T20:30:27Z"
+      }
+    ],
+    "euclid": [
+      {
+        "id": 40435,
+        "title": "Euclid discovers new comet",
+        "url": "https://www.esa.int/Science_Exploration/Space_Science/Euclid/Euclid_discovers_new_comet",
+        "imageUrl": "https://www.esa.int/var/esa/storage/images/esa_multimedia/images/2026/10/comet_c_2026_s1_euclid_streaks_across_the_sky/27582276-1-eng-GB/Comet_C_2026_S1_Euclid_streaks_across_the_sky_card_full.gif",
+        "newsSite": "ESA",
+        "summary": "The European Space Agency’s Euclid space telescope has discovered its first previously unknown comet, in images taken between 16 and 24 September 2026.",
+        "publishedAt": "2026-10-19T12:00:00Z"
+      },
+      {
+        "id": 39913,
+        "title": "Help Refine Data from Space Telescopes with Artifact InSPECtor",
+        "url": "https://science.nasa.gov/get-involved/citizen-science/help-refine-data-from-space-telescopes-with-artifact-inspector/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/cds/citizen-science/highlights/2026/backgroundimage.001-Aimee_Schechter.jpg",
+        "newsSite": "NASA",
+        "summary": "How do scientists studying space with data from a telescope hundreds of thousands of miles away know that what they are seeing is real? A new NASA project, Artifact InSPECtor, invites you to find out – and by doing so, to help missions like Euclid and NASA’s new Nancy Grace Roman Space Telescope answer fundamental […]",
+        "publishedAt": "2026-09-11T19:48:09Z"
+      },
+      {
+        "id": 38814,
+        "title": "Euclid discovers the most ancient quasar in the Universe",
+        "url": "https://www.esa.int/Science_Exploration/Space_Science/Euclid/Euclid_discovers_the_most_ancient_quasar_in_the_Universe",
+        "imageUrl": "https://www.esa.int/var/esa/storage/images/esa_multimedia/images/2026/07/artist_s_concept_of_an_ancient_quasar/27308353-1-eng-GB/Artist_s_concept_of_an_ancient_quasar_card_full.jpg",
+        "newsSite": "ESA",
+        "summary": "From the ESA Blogs.",
+        "publishedAt": "2026-07-06T06:30:00Z"
+      },
+      {
+        "id": 38707,
+        "title": "This Month at ESA: June 2026",
+        "url": "https://www.esa.int/ESA_Multimedia/Videos/2026/06/This_Month_at_ESA_June_2026",
+        "imageUrl": "https://www.esa.int/var/esa/storage/images/esa_multimedia/videos/2026/06/this_month_at_esa_june_2026/27353263-1-eng-GB/This_Month_at_ESA_June_2026_card_full.png",
+        "newsSite": "ESA",
+        "summary": "What did space have in store for Europe this month? This June, ESA astronaut Luca Parmitano was named pilot of NASA's Artemis III mission, Ariane 6 set a new European launch record, Proba-3 returned to operations, ESA satellites detected early signs of El Niño, Euclid unveiled its most detailed view yet of the Milky Way's galactic centre, and Sophie Adenot reached the halfway point of her εpsilon mission aboard the International Space Station.",
+        "publishedAt": "2026-06-29T14:00:00Z"
+      },
+      {
+        "id": 38700,
+        "title": "Euclid studies Milky Way center, supports future Roman observations",
+        "url": "https://www.nasaspaceflight.com/2026/06/euclid-galactic-bulge-survey/",
+        "imageUrl": "https://www.nasaspaceflight.com/wp-content/uploads/2026/06/euclid_galactic_bulge_roman.jpg",
+        "newsSite": "NASASpaceflight",
+        "summary": "The European Space Agency (ESA) recently released a new picture of the center of the…\r\nThe post Euclid studies Milky Way center, supports future Roman observations appeared first on NASASpaceFlight.com.",
+        "publishedAt": "2026-06-28T21:42:13Z"
+      },
+      {
+        "id": 38686,
+        "title": "Euclid Sees Heart of Milky Way",
+        "url": "https://www.nasa.gov/image-article/euclid-sees-heart-of-milky-way/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2026/06/euclid-s-view-of-our-galaxy-s-bulge.jpg",
+        "newsSite": "NASA",
+        "summary": "Euclid, an ESA (European Space Agency) mission with NASA contributions, took a new look at the heart of our Milky Way galaxy, seen in this image released on June 24, 2026. This observation overlaps with a region scientists will observe with NASA’s Nancy Grace Roman Space Telescope, launching later this summer. This sneak peek gives […]",
+        "publishedAt": "2026-06-26T15:21:18Z"
+      },
+      {
+        "id": 38639,
+        "title": "Euclid View of Milky Way Heart Previews Core Survey by NASA’s Roman",
+        "url": "https://www.nasa.gov/missions/roman-space-telescope/euclid-view-of-milky-way-heart-previews-core-survey-by-nasas-roman/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2026/06/e-zoomable.jpg",
+        "newsSite": "NASA",
+        "summary": "A new look at the heart of our Milky Way galaxy by Euclid, an ESA (European Space Agency) mission with NASA contributions, overlaps with a region scientists will observe with NASA’s Nancy Grace Roman Space Telescope, launching later this summer. This sneak peek gives astronomers a major jumpstart on a core Roman survey, helping scientists […]",
+        "publishedAt": "2026-06-24T18:41:45Z"
+      },
+      {
+        "id": 38629,
+        "title": "ESA’s Euclid captures the Milky Way’s crowded heart",
+        "url": "https://www.esa.int/ESA_Multimedia/Videos/2026/06/ESA_s_Euclid_captures_the_Milky_Way_s_crowded_heart",
+        "imageUrl": "https://www.esa.int/var/esa/storage/images/esa_multimedia/videos/2026/06/esa_s_euclid_captures_the_milky_way_s_crowded_heart/27343452-1-eng-GB/ESA_s_Euclid_captures_the_Milky_Way_s_crowded_heart_card_full.png",
+        "newsSite": "ESA",
+        "summary": "This is the largest high-resolution photo ever made of our Milky Way galaxy’s centre in visible light. It was taken on 23 March 2025 by the European Space Agency’s Euclid space telescope. Packed with more than 60 million stars, this image opens the door for scientists to confirm the existence of any exoplanet found in this region and measure its mass using tiny changes in starlight over time.",
+        "publishedAt": "2026-06-24T10:00:00Z"
+      },
+      {
+        "id": 38630,
+        "title": "ESA’s Euclid captures the Milky Way’s crowded heart",
+        "url": "https://www.esa.int/Science_Exploration/Space_Science/Euclid/ESA_s_Euclid_captures_the_Milky_Way_s_crowded_heart",
+        "imageUrl": "https://www.esa.int/var/esa/storage/images/esa_multimedia/images/2026/06/euclid_s_view_of_our_galaxy_s_bulge_16_9_cutout/27320856-1-eng-GB/Euclid_s_view_of_our_galaxy_s_bulge_16_9_cutout_card_full.jpg",
+        "newsSite": "ESA",
+        "summary": "From the ESA Blogs.",
+        "publishedAt": "2026-06-24T10:00:00Z"
+      },
+      {
+        "id": 36814,
+        "title": "Help Galaxy Zoo: Tidal Tales Open Cosmic Storybook",
+        "url": "https://science.nasa.gov/get-involved/citizen-science/help-galaxy-zoo-tidal-tales-open-cosmic-storybook/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/cds/citizen-science/projects/Euclid_GalazyZoo_TidalTales.png",
+        "newsSite": "NASA",
+        "summary": "Galaxies carry the imprints of past encounters. When they pass near one another or collide, gravity pulls their stars into long tails, thin streams, and faint shells – features that preserve the history of these dramatic events. Thanks to deep, high-resolution images from the Euclid space telescope, an ESA (European Space Agency) mission with critical contributions from NASA, we can now see these delicate structures more clearly than ever before in unprecedented numbers.",
+        "publishedAt": "2026-03-12T15:41:54Z"
+      }
+    ],
+    "hubble": [
+      {
+        "id": 41083,
+        "title": "First images from NASA’s Roman Telescope capture unprecedented detail of the cosmos",
+        "url": "https://spaceflightnow.com/2026/12/07/first-images-from-nasas-roman-telescope-capture-unprecedented-detail-of-the-cosmos/",
+        "imageUrl": "https://live.staticflickr.com/65535/55695938833_95ebad448c_k.jpg",
+        "newsSite": "Spaceflight Now",
+        "summary": "Roman's 2.4-meter (7.9-foot) primary mirror is the same size as the Hubble Space Telescope's, and its images are comparably sharp. But each frame from its 300-megapixel Wide Field Instrument covers more sky than the full moon — a field of view at least 100 times Hubble's, which lets Roman survey the sky roughly 1,000 times faster, according to NASA. ",
+        "publishedAt": "2026-12-07T22:45:02Z"
+      },
+      {
+        "id": 41017,
+        "title": "Hubble Spots Sea of Stars",
+        "url": "https://www.nasa.gov/image-article/hubble-spots-sea-of-stars/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2026/11/55673381894-ff4ac25433-o.jpg",
+        "newsSite": "NASA",
+        "summary": "An expanse of stars gleams in a rainbow of colors in this Nov. 25, 2026, image from NASA’s Hubble Space Telescope. This image, along with two others, focuses on an area of sky toward the galactic bulge, a densely packed, spherical region of stars that surrounds the center of a galaxy’s disk. These Hubble observations […]",
+        "publishedAt": "2026-12-01T16:13:32Z"
+      },
+      {
+        "id": 41008,
+        "title": "Hubble Studies Galaxy Similar to Milky Way",
+        "url": "https://www.nasa.gov/image-article/hubble-studies-galaxy-similar-to-milky-way/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2026/11/55671962568-3431d239e2-o.jpg",
+        "newsSite": "NASA",
+        "summary": "A brilliant galaxy with a distinct galactic bar called NGC 4394 takes center stage in this NASA/ESA Hubble Space Telescope image released Nov. 24, 2026. With its graceful spiral arms and central bar of stars, NGC 4394 closely resembles what astronomers think our home galaxy, the Milky Way, would look like if we were able […]",
+        "publishedAt": "2026-11-30T16:16:57Z"
+      },
+      {
+        "id": 40972,
+        "title": "NASA’s Hubble Views Ocean of Stars in Groundwork for Roman",
+        "url": "https://science.nasa.gov/missions/hubble/nasas-hubble-views-ocean-of-stars-in-groundwork-for-roman/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/hubble/galaxies/milky-way/Hubble_GalacticBulge_HD70_1_FINAL.jpg",
+        "newsSite": "NASA",
+        "summary": "These Hubble observations are part of a survey that will help researchers better interpret upcoming Nancy Grace Roman Space Telescope observations as they seek to characterize the stars and search for exoplanets in this busy region of our galaxy.",
+        "publishedAt": "2026-11-25T14:56:54Z"
+      },
+      {
+        "id": 40954,
+        "title": "NASA Hubble’s New View of NGC 4394 Raises the Bar",
+        "url": "https://science.nasa.gov/missions/hubble/nasa-hubbles-new-view-of-ngc-4394-raises-the-bar/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/hubble/galaxies/spiral/Hubble_NGC4394_potm2611a.jpg",
+        "newsSite": "NASA",
+        "summary": "The brilliant galaxy NGC 4394 with its distinct galactic bar takes center stage in this Hubble Space Telescope image",
+        "publishedAt": "2026-11-24T13:58:28Z"
+      },
+      {
+        "id": 40821,
+        "title": "NASA’s Hubble Offers Cosmic Sampler of Targets for Roman",
+        "url": "https://science.nasa.gov/missions/hubble/nasas-hubble-offers-cosmic-sampler-of-targets-for-roman/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/hubble/gravitational-lens/Hubble_lenscollage_P18085_ok4_noletters.tif",
+        "newsSite": "NASA",
+        "summary": "A gallery of gravitational lenses captured by NASA’s Hubble Space Telescope showcases the diversity of this cosmic phenomenon and lays the groundwork for follow-up observations by the Nancy Grace Roman Space Telescope.",
+        "publishedAt": "2026-11-12T13:18:40Z"
+      },
+      {
+        "id": 40763,
+        "title": "M30’s Sparkling Stars",
+        "url": "https://www.nasa.gov/image-article/m30s-sparkling-stars/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2026/11/hubble-m30-potm2610a.jpg",
+        "newsSite": "NASA",
+        "summary": "This NASA/ESA Hubble Space Telescope image released Nov. 5, 2026, provides a lesson in galactic history. The sparkling collection of stars is named Messier 30 (M30) after the French astronomer, Charles Messier, who cataloged M30 and other diffuse objects that might be mistaken for comets in the early telescopes of Messier’s time. M30 lies about […]",
+        "publishedAt": "2026-11-06T16:23:41Z"
+      },
+      {
+        "id": 40746,
+        "title": "Hubble Learns Galactic History From Stars",
+        "url": "https://science.nasa.gov/missions/hubble/hubble-learns-galactic-history-from-stars/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/hubble/stars/globular-clusters/Hubble_M30_potm2610a.jpg",
+        "newsSite": "NASA",
+        "summary": "This Hubble image features the sparkling collection of stars named Messier 30 (M30), also called NGC 7099.",
+        "publishedAt": "2026-11-05T12:56:21Z"
+      }
+    ],
+    "chandra": [
+      {
+        "id": 40880,
+        "title": "New Album of Baby Star Sounds Shared by NASA’s Chandra",
+        "url": "https://science.nasa.gov/missions/chandra/new-album-of-baby-star-sounds-shared-by-nasas-chandra/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/chandra/2026/sonify12_rho.jpg",
+        "newsSite": "NASA",
+        "summary": "A new album from NASA’s Chandra X-ray Observatory collects snapshots of baby stars across the galaxy and beyond and transforms that data into sound. Four new sonifications use data of stars that are actively forming, captured by Chandra and other NASA telescopes By studying places in the universe where stars are currently being born and […]",
+        "publishedAt": "2026-11-17T20:26:17Z"
+      },
+      {
+        "id": 40841,
+        "title": "Outbursts from a Massive Star",
+        "url": "https://www.nasa.gov/image-article/outbursts-from-a-massive-star/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2026/11/at2016blu.jpg",
+        "newsSite": "NASA",
+        "summary": "Using NASA’s Chandra X-ray Observatory, astronomers have discovered what is triggering repeated outbursts from a giant, unstable star located in the galaxy shown in this image released on Nov. 9, 2026. The volatile star, known as AT 2016blu, is in the spiral galaxy NGC 4559, located about 30 million light-years from Earth. Astronomers estimate the […]",
+        "publishedAt": "2026-11-13T16:39:33Z"
+      },
+      {
+        "id": 40790,
+        "title": "NASA’s Chandra Finds Source of Star’s Mysterious Outbursts",
+        "url": "https://science.nasa.gov/missions/chandra/nasas-chandra-finds-source-of-stars-mysterious-outbursts/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/chandra/2026/at2016blu.jpg",
+        "newsSite": "NASA",
+        "summary": "Using NASA’s Chandra X-ray Observatory, astronomers have discovered what is triggering repeated outbursts from a giant, unstable star. A new study, published Monday in the latest issue of The Astrophysical Journal, details the discovery of a previously hidden companion object that keeps pulling material away from the massive star every 113 days as they orbit […]",
+        "publishedAt": "2026-11-09T18:55:50Z"
+      },
+      {
+        "id": 40397,
+        "title": "Chandra Finds Possible Origin of ‘Treble Clef’ Waves",
+        "url": "https://www.nasa.gov/image-article/chandra-finds-possible-origin-of-treble-clef-waves/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2026/10/trebleclef-lg.jpg",
+        "newsSite": "NASA",
+        "summary": "A formation of radio waves looks remarkably like a treble clef in this Oct. 14, 2026, image from NASA’s Chandra X-Ray Observatory. Researchers used Chandra to find that the Treble Clef is likely caused by an outburst from a supermassive black hole, followed by a collision of two galaxy clusters. Read more about this discovery. […]",
+        "publishedAt": "2026-10-15T14:19:06Z"
+      },
+      {
+        "id": 40385,
+        "title": "NASA’s Chandra Breaks Down ‘Treble Clef’s’ Galaxy Cluster Collision",
+        "url": "https://science.nasa.gov/missions/chandra/nasas-chandra-breaks-down-treble-clefs-galaxy-cluster-collision/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/chandra/2026/trebleclef.jpg",
+        "newsSite": "NASA",
+        "summary": "Astronomers have used NASA’s Chandra X-ray Observatory to break down the cause of a remarkable formation of radio waves they have nicknamed the “Treble Clef” because its distinct shape strongly resembles the musical symbol. The researchers discovered the Treble Clef is likely caused by an outburst from a supermassive black hole, followed by a collision […]",
+        "publishedAt": "2026-10-14T16:46:58Z"
+      },
+      {
+        "id": 40040,
+        "title": "NASA’s Chandra Finds Unusual Objects in Pinwheel Galaxy",
+        "url": "https://www.nasa.gov/image-article/nasas-chandra-finds-unusual-objects-in-pinwheel-galaxy/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2026/09/m101-lg.jpg",
+        "newsSite": "NASA",
+        "summary": "Using NASA’s Chandra X-ray Observatory, researchers found mysterious objects that give off unusually low-energy X-rays but intense levels of ultraviolet radiation. One of the galaxies they studied, M101, is pictured here in this image released on Sept. 9, 2026. Astronomers suggest these newly spotted objects in other galaxies may help solve not one, but two […]",
+        "publishedAt": "2026-09-22T15:40:48Z"
+      },
+      {
+        "id": 39912,
+        "title": "NASA’s Chandra Spots Galactic Gem",
+        "url": "https://www.nasa.gov/image-article/nasas-chandra-spots-galactic-gem/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2026/09/galaxies-iizw096.jpg",
+        "newsSite": "NASA",
+        "summary": "Two galaxies merge at a furious rate in this Aug. 25, 2026, image of the II Zw 096 system. This and several other images of both visually and scientifically interesting galaxies were released by NASA’s Chandra X-ray Observatory and other telescopes. Chandra X-ray data (magenta) pinpoint powerful black hole activity and hot gas, while optical […]",
+        "publishedAt": "2026-09-11T17:19:47Z"
+      },
+      {
+        "id": 39879,
+        "title": "NASA’s Chandra Unveils Mysterious X-Ray Objects",
+        "url": "https://science.nasa.gov/missions/chandra/nasas-chandra-unveils-mysterious-x-ray-objects/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/chandra/2026/m101.jpg",
+        "newsSite": "NASA",
+        "summary": "Using NASA’s Chandra X-ray Observatory, scientists have discovered a new class of objects behaving unlike any they have seen before. Astronomers suggest these newly spotted objects in other galaxies may help solve not one, but two long-standing questions in astrophysics. These mysterious objects give off unusually low-energy X-rays but intense levels of ultraviolet radiation. This […]",
+        "publishedAt": "2026-09-09T18:11:24Z"
+      }
+    ],
+    "tess": [
+      {
+        "id": 38754,
+        "title": "NASA’s TESS Mission Finds Planetary System in New Way",
+        "url": "https://science.nasa.gov/missions/tess/nasas-tess-mission-finds-planetary-system-in-new-way/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/rst/science/Brown%20superjupiter%20D2%201.jpg",
+        "newsSite": "NASA",
+        "summary": "For the first time, NASA’s TESS (Transiting Exoplanet Survey Satellite) mission has identified a planet orbiting a distant star thanks to ripples in space-time. Unlike the star-hugging transiting planets TESS regularly reveals, the newfound world is a super-Jupiter orbiting far from its host star. “When TESS launched, no one expected it to ever be capable […]",
+        "publishedAt": "2026-07-01T12:43:34Z"
+      },
+      {
+        "id": 38650,
+        "title": "NASA’s TESS Mission Reveals the “Puffiest” Planets Ever Found",
+        "url": "https://science.nasa.gov/missions/tess/nasas-tess-mission-reveals-the-puffiest-planets-ever-found/",
+        "imageUrl": "https://science.nasa.gov/wp-content/uploads/2026/06/super-puff-03-v03.jpg",
+        "newsSite": "NASA",
+        "summary": "NASA has revealed two new “super-puff” planets, giant worlds so light that their density is comparable to cotton candy. Scientists calculate that these Jupiter-sized planets are the “puffiest” worlds ever found.",
+        "publishedAt": "2026-06-25T01:04:16Z"
+      },
+      {
+        "id": 37875,
+        "title": "NASA’s Planet-Hunting TESS Reveals Dazzling Night Sky",
+        "url": "https://science.nasa.gov/missions/tess/nasas-planet-hunting-tess-reveals-dazzling-night-sky/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/tess/news/2026/all-sky-2025/TESS_both_bin4_planets_3870x1950.png",
+        "newsSite": "NASA",
+        "summary": "NASA’s TESS has released its most complete view of the starry sky to date",
+        "publishedAt": "2026-05-13T14:15:23Z"
+      },
+      {
+        "id": 37766,
+        "title": "For NASA’s TESS, Stellar Eclipses Shed Light on Possible New Worlds",
+        "url": "https://science.nasa.gov/missions/tess/for-nasas-tess-stellar-eclipses-shed-light-on-possible-new-worlds/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/tess/news/2026/exoplanets-by-stellar-eclipses/circumbinary_planet_AC.png",
+        "newsSite": "NASA",
+        "summary": "A study of NASA’s TESS (Transiting Exoplanet Survey Satellite) data on stellar pairs undergoing mutual eclipses has uncovered more than two dozen candidate exoplanets, or worlds beyond our solar system. This method allows the mission to locate planets it couldn’t otherwise detect.  To date, TESS has discovered 885 confirmed exoplanets and identified more than 7,900 […]",
+        "publishedAt": "2026-05-04T13:32:25Z"
+      },
+      {
+        "id": 35613,
+        "title": "TESS Status Updates",
+        "url": "https://science.nasa.gov/missions/tess/tess-status-update/",
+        "imageUrl": "https://blogs.nasa.gov/spacestation/wp-content/uploads/sites/240/2023/01/nasa-logo-web-rgb.png",
+        "newsSite": "NASA",
+        "summary": "Jan. 23, 2026 NASA’s TESS Returns to Science Observations NASA’s TESS (Transiting Exoplanet Survey Satellite) entered safe mode Jan. 15 and returned to normal science operations Jan. 18.  The operations team determined the issue arose when TESS slewed to point at a target, but its solar panels did not rotate to remain pointed at the […]",
+        "publishedAt": "2026-01-23T14:02:43Z"
+      },
+      {
+        "id": 35592,
+        "title": "NASA AI Model That Found 370 Exoplanets Now Digs Into TESS Data",
+        "url": "https://science.nasa.gov/open-science/deep-learning-exoplanets-tess/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/hubble/artist-concepts/hubbleart_67.jpg",
+        "newsSite": "NASA",
+        "summary": "Trained on data from NASA’s exoplanet-hunting missions, the open-source ExoMiner++ deep learning model uses an advanced algorithm to validate new planets.",
+        "publishedAt": "2026-01-22T14:00:48Z"
+      },
+      {
+        "id": 34252,
+        "title": "Decoded star reveals signs of distant stellar merger and black hole companion",
+        "url": "https://www.spacedaily.com/reports/Decoded_star_reveals_signs_of_distant_stellar_merger_and_black_hole_companion_999.html",
+        "imageUrl": "https://www.spxdaily.com/images-bg/red-giant-star-orbiting-black-hole-bg.jpg",
+        "newsSite": "SpaceDaily",
+        "summary": "Los Angeles CA (SPX) Nov 26, 2025\n\n\nAstronomers at the University of Hawaii Institute for Astronomy analyzed the vibrations of a distant red giant star now orbiting a quiet black hole in the Gaia BH2 system. Using NASA's Transiting Exoplanet Survey Satellite (TESS), the team observed patterns of faint starquakes, providing a detailed look at the star's core via its oscillations. \n\nLead author Daniel Hey explained, \"Just like s",
+        "publishedAt": "2025-11-26T04:56:28Z"
+      },
+      {
+        "id": 34105,
+        "title": "NASA’s TESS Spacecraft Triples Size of Pleiades Star Cluster",
+        "url": "https://science.nasa.gov/missions/tess/nasas-tess-spacecraft-triples-size-of-pleiades-star-cluster/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/hubble/releases/2004/06/STScI-01EVVEYWX1TA3MGBK5F6EFQVGQ.tif",
+        "newsSite": "NASA",
+        "summary": "Astronomers have revolutionized our understanding of a collection of stars in the northern sky called the Pleiades. They used data from NASA’s TESS (Transiting Exoplanet Survey Satellite) and other observatories as NASA explores the secrets of the universe for the benefit of all, from the Moon to Mars and beyond. By examining the rotation, chemistry, […]",
+        "publishedAt": "2025-11-20T15:10:22Z"
+      },
+      {
+        "id": 26394,
+        "title": "NASA’s TESS Spots Record-Breaking Stellar Triplets",
+        "url": "https://www.nasa.gov/missions/tess/nasas-tess-spots-record-breaking-stellar-triplets/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2024/10/tess-triple-system-beauty-scale.jpg?w=2048",
+        "newsSite": "NASA",
+        "summary": "Professional and amateur astronomers teamed up with artificial intelligence to find an unmatched stellar trio called TIC 290061484, thanks to cosmic “strobe lights” captured by NASA’s TESS (Transiting Exoplanet Survey Satellite).  The system contains a set of twin stars orbiting each other every 1.8 days, and a third star that circles the pair in just […]",
+        "publishedAt": "2024-10-02T14:00:00Z"
+      },
+      {
+        "id": 19507,
+        "title": "Using data from Spitzer and TESS, scientists discover exoplanet littered with volcanoes",
+        "url": "https://www.nasaspaceflight.com/2023/05/volcano-covered-exoplanet/",
+        "imageUrl": "https://www.nasaspaceflight.com/wp-content/uploads/2023/05/LP79118d_Temperate_Earth_BeautyShot_Full-1170x658.jpg",
+        "newsSite": "NASASpaceflight",
+        "summary": "Using data collected by NASA’s retired Spitzer Space Telescope and NASA’s Transiting Exoplanet Survey Satellite (TESS), a team of scientists has discovered an exoplanet that could potentially be covered with volcanoes. The exoplanet is Earth-sized, and the team’s results suggest that the gravitational pull of a neighboring exoplanet could be causing an increase in volcanic activity on the exoplanet.",
+        "publishedAt": "2023-05-31T20:38:15Z"
+      }
+    ],
+    "fermi": [
+      {
+        "id": 37965,
+        "title": "NASA’s Fermi Glimpses Power Source of Supercharged Supernovae",
+        "url": "https://science.nasa.gov/missions/fermi/nasas-fermi-glimpses-power-source-of-supercharged-supernovae/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/glast/news/2026/supercharged-supernovae/sigmap_optical_montage.png",
+        "newsSite": "NASA",
+        "summary": "An international team studying data from NASA’s Fermi Gamma-ray Space Telescope concludes the mission detected a rare, unusually luminous supernova. The researchers say it likely received its power-up from a supermagnetized neutron star born in the stellar collapse that triggered the explosion. The Fermi mission is part of NASA’s fleet of observatories monitoring the changing […]",
+        "publishedAt": "2026-05-20T12:55:00Z"
+      },
+      {
+        "id": 34871,
+        "title": "NASA’s Fermi Spots Young Star Cluster Blowing Gamma-Ray Bubbles",
+        "url": "https://science.nasa.gov/missions/fermi/nasas-fermi-spots-young-star-cluster-blowing-gamma-ray-bubbles/",
+        "imageUrl": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/glast/news/2025/westerlund-1/The_exotic_stellar_population_of_Westerlund_1.jpg",
+        "newsSite": "NASA",
+        "summary": "For the first time, astronomers using NASA’s Fermi Gamma-ray Space Telescope have traced a budding outflow of gas from a cluster of young stars in our galaxy — insights that help us understand how the universe has evolved as NASA explores the secrets of the cosmos for the benefit of all. The cluster, called Westerlund […]",
+        "publishedAt": "2025-12-18T15:15:11Z"
+      },
+      {
+        "id": 34585,
+        "title": "Record gamma ray burst traced to dusty massive host galaxy",
+        "url": "https://www.spacedaily.com/reports/Record_gamma_ray_burst_traced_to_dusty_massive_host_galaxy_999.html",
+        "imageUrl": "https://www.spxdaily.com/images-bg/high-mass-young-stellar-object-s255-nirs-3-bg.jpg",
+        "newsSite": "SpaceDaily",
+        "summary": "Los Angeles CA (SPX) Dec 09, 2025\n\n\nGamma ray bursts rank among the most energetic explosions known, usually flashing and fading within seconds or minutes, but on 2 July 2025 astronomers detected GRB 250702B, a source that produced repeated bursts for over seven hours and now stands as the longest gamma ray burst yet observed. Space based observatories, including NASAs Fermi Gamma ray Space Telescope, first recorded the gamma rays",
+        "publishedAt": "2025-12-09T04:08:14Z"
+      },
+      {
+        "id": 24906,
+        "title": "NASA’s Fermi Finds New Feature in Brightest Gamma-Ray Burst Yet Seen",
+        "url": "https://science.nasa.gov/science-research/astrophysics/gamma-ray-bursts/nasas-fermi-finds-new-feature-in-brightest-gamma-ray-burst-yet-seen/",
+        "imageUrl": "https://science.nasa.gov/wp-content/uploads/2024/07/grb-jetemerge-4k-00128-ac.jpg?w=2048",
+        "newsSite": "NASA",
+        "summary": "In October 2022, astronomers were stunned by what was quickly dubbed the BOAT — the brightest-of-all-time gamma-ray burst (GRB). Now an international science team reports that data from NASA’s Fermi Gamma-ray Space Telescope reveals a feature never seen before. “A few minutes after the BOAT erupted, Fermi’s Gamma-ray Burst Monitor recorded an unusual energy peak […]",
+        "publishedAt": "2024-07-25T18:00:18Z"
+      },
+      {
+        "id": 19648,
+        "title": "With NuSTAR, scientists reveal new characteristics of the brightest gamma-ray burst ever detected",
+        "url": "https://www.nasaspaceflight.com/2023/06/grb-221009a-nustar/",
+        "imageUrl": "https://www.nasaspaceflight.com/wp-content/uploads/2023/06/1-main-grb-jet-illustration-16.jpg",
+        "newsSite": "NASASpaceflight",
+        "summary": "On Oct. 9, 2022, NASA’s Fermi Gamma-ray Space Telescope, Neil Gehrels Swift Observatory, and Wind spacecraft detected the single brightest gamma-ray burst ever observed. The burst, named GRB 221009A, was 70 times brighter than the previous record holder and far more energetic than any other gamma-ray burst ever detected. However, scientists are still unsure how such an energetic burst could have been created.",
+        "publishedAt": "2023-06-13T18:36:28Z"
+      }
+    ],
+    "falcon9": [
+      {
+        "id": 41103,
+        "title": "Launch Preview: Falcon 9, CZ-4B, and Electron launches scheduled",
+        "url": "https://www.nasaspaceflight.com/2026/12/launch-preview-120826/",
+        "imageUrl": "https://www.nasaspaceflight.com/wp-content/uploads/2026/11/9D6BE240-EBB1-4D29-B3DB-9954FCACD776.jpeg",
+        "newsSite": "NASASpaceflight",
+        "summary": "Six orbital launches are scheduled for the week of Dec. 7, headlined by a trio…\nThe post Launch Preview: Falcon 9, CZ-4B, and Electron launches scheduled appeared first on NASASpaceFlight.com.",
+        "publishedAt": "2026-12-08T19:55:38Z"
+      },
+      {
+        "id": 41070,
+        "title": "Live coverage: SpaceX Falcon 9 launch kicks off constellation renewal for satellite internet rival, Eutelsat",
+        "url": "https://spaceflightnow.com/2026/12/07/live-coverage-spacex-falcon-9-launch-kicks-off-constellation-renewal-for-satellite-internet-rival-eutelsat/",
+        "imageUrl": "https://spaceflightnow.com/wp-content/uploads/2026/12/20261207_OneWeb-21.jpeg",
+        "newsSite": "Spaceflight Now",
+        "summary": "The OneWeb Launch 21 mission is the first in the company’s refresh of its low Earth orbit constellation. Liftoff from pad 4E at Vandenberg Space Force Base is scheduled for 7:50 a.m. PST (10:50 a.m. EST / 1550 UTC). ",
+        "publishedAt": "2026-12-07T15:08:07Z"
+      },
+      {
+        "id": 41056,
+        "title": "SpaceX launches Canadian radar-imaging satellites from Cape Canaveral",
+        "url": "https://spaceflightnow.com/2026/12/04/spacex-launches-canadian-radar-imaging-satellites-from-cape-canaveral/",
+        "imageUrl": "https://spaceflightnow.com/wp-content/uploads/2026/12/20261204_MDA_Chorus_launch_JP-1.jpeg",
+        "newsSite": "Spaceflight Now",
+        "summary": "The Falcon 9 roared above Space Launch Complex 40 at Cape Canaveral Space Force Station on time, at 7:55 a.m. EST (1255 UTC), before tilting into a northeasterly trajectory and accelerating to more than 20 times the speed of sound, powering its payloads to their destination orbits. Along with the two radar-imaging spacecraft, the rocket carried three smaller ride-share satellites and deployed all five craft over the course of the roughly two-hour mission. ",
+        "publishedAt": "2026-12-04T21:48:47Z"
+      },
+      {
+        "id": 41048,
+        "title": "SpaceX Falcon 9 rocket to launch Canadian radar-imaging satellites from Cape Canaveral",
+        "url": "https://spaceflightnow.com/2026/12/04/spacex-falcon-9-rocket-to-launch-canadian-radar-imaging-satellites-from-cape-canaveral/",
+        "imageUrl": "https://spaceflightnow.com/wp-content/uploads/2026/12/20261203-Chorus.jpg",
+        "newsSite": "Spaceflight Now",
+        "summary": "Liftoff of the Falcon 9 on the MDA Chorus mission from pad 40 at Cape Canaveral Space Force Station is scheduled for 7:55 a.m. EST (1255 UTC), at the opening of a 29-minute window. ",
+        "publishedAt": "2026-12-04T01:38:38Z"
+      },
+      {
+        "id": 41009,
+        "title": "Launch Preview: Falcon 9 and Chinese rockets scheduled to fly during quiet week",
+        "url": "https://www.nasaspaceflight.com/2026/11/launch-preview-113026/",
+        "imageUrl": "https://www.nasaspaceflight.com/wp-content/uploads/2026/02/IMG_2706.jpeg",
+        "newsSite": "NASASpaceflight",
+        "summary": "As 2026 draws toward its final month, this week features a relatively light menu of…\r\nThe post Launch Preview: Falcon 9 and Chinese rockets scheduled to fly during quiet week appeared first on NASASpaceFlight.com.",
+        "publishedAt": "2026-11-30T21:17:30Z"
+      },
+      {
+        "id": 40998,
+        "title": "Falcon 9 set to launch Cygnus XL to ISS on CRS NG-25 mission",
+        "url": "https://www.nasaspaceflight.com/2026/11/crs-ng-25-launch/",
+        "imageUrl": "https://www.nasaspaceflight.com/wp-content/uploads/2026/11/49434950-EE62-4A33-9000-F8EB7398F185.jpeg",
+        "newsSite": "NASASpaceflight",
+        "summary": "On Nov. 29, a SpaceX Falcon 9 rocket will loft Northrop Grumman’s Cygnus XL cargo…\r\nThe post Falcon 9 set to launch Cygnus XL to ISS on CRS NG-25 mission appeared first on NASASpaceFlight.com.",
+        "publishedAt": "2026-11-28T21:44:33Z"
+      },
+      {
+        "id": 40995,
+        "title": "Live coverage: SpaceX to launch satellites for U.S. Space Force’s data network",
+        "url": "https://spaceflightnow.com/2026/11/28/live-coverage-spacex-to-launch-satellites-for-u-s-space-forces-data-network/",
+        "imageUrl": "https://spaceflightnow.com/wp-content/uploads/2026/04/20260414-Falcon-9-File.jpg",
+        "newsSite": "Spaceflight Now",
+        "summary": "The USSF-380 mission will be the seventh flight supporting this satellite constellation for the U. Space Force. Liftoff of the Falcon 9 rocket from Vandenberg Space Force Base is scheduled during a window that opens at 8:39 p.m. PST / 11:39 p.m. EST on Nov. 28 (0439 UTC on Nov. 29).",
+        "publishedAt": "2026-11-28T14:05:09Z"
+      },
+      {
+        "id": 40950,
+        "title": "Northrop books sixth Falcon 9 for Cygnus as Antares 330 waits",
+        "url": "https://www.nasaspaceflight.com/2026/11/northrop-sixth-f9-cygnus-antares-waits/",
+        "imageUrl": "https://www.nasaspaceflight.com/wp-content/uploads/2026/11/NSF-2026-11-23-23-17-33-712.jpg",
+        "newsSite": "NASASpaceflight",
+        "summary": "Northrop Grumman has contracted a sixth Falcon 9 launch for its Cygnus resupply spacecraft, extending…\r\nThe post Northrop books sixth Falcon 9 for Cygnus as Antares 330 waits appeared first on NASASpaceFlight.com.",
+        "publishedAt": "2026-11-23T23:28:00Z"
+      }
+    ],
+    "falconheavy": [
+      {
+        "id": 40204,
+        "title": "Falcon Heavy to fly its first mission for U.S. spy satellite agency",
+        "url": "https://spaceflightnow.com/2026/10/01/falcon-heavy-to-fly-its-first-mission-for-u-s-spy-satellite-agency/",
+        "imageUrl": "http://spaceflightnow.com/wp-content/uploads/2026/10/20261001-Falcon-Heavy-Sunset-Feature-Image.jpg",
+        "newsSite": "Spaceflight Now",
+        "summary": "The 14th Falcon Heavy rocket is scheduled to blast off on a clandestine mission from Launch Complex 39A at NASA’s Kennedy Space Center at 11:53 p.m. EDT (0353 UTC).",
+        "publishedAt": "2026-10-01T22:37:30Z"
+      },
+      {
+        "id": 40201,
+        "title": "Falcon Heavy set to launch classified NROL-97 to high-energy orbit",
+        "url": "https://www.nasaspaceflight.com/2026/10/nrol97-launch/",
+        "imageUrl": "https://www.nasaspaceflight.com/wp-content/uploads/2026/10/20260930_CC_NROL_97_sunset_DSC_0504_desktop_32cdaaf193-scaled-e1790881481877.jpg",
+        "newsSite": "NASASpaceflight",
+        "summary": "SpaceX’s Falcon Heavy is poised atop Launch Complex 39A once again, this time to launch…\r\nThe post Falcon Heavy set to launch classified NROL-97 to high-energy orbit appeared first on NASASpaceFlight.com.",
+        "publishedAt": "2026-10-01T19:17:40Z"
+      },
+      {
+        "id": 40162,
+        "title": "Launch Preview: Crew-13 to launch to ISS, Falcon Heavy to launch mission for the NRO",
+        "url": "https://www.nasaspaceflight.com/2026/09/launch-preview-092926/",
+        "imageUrl": "https://www.nasaspaceflight.com/wp-content/uploads/2025/08/Gy7aFPMXMAAkg8X.jpeg",
+        "newsSite": "NASASpaceflight",
+        "summary": "Four orbital launches are expected this week, all by SpaceX’s Falcon 9 and Falcon Heavy…\r\nThe post Launch Preview: Crew-13 to launch to ISS, Falcon Heavy to launch mission for the NRO appeared first on NASASpaceFlight.com.",
+        "publishedAt": "2026-09-29T21:48:36Z"
+      },
+      {
+        "id": 39843,
+        "title": "Live coverage: SpaceX to launch 80th Starlink mission of 2026",
+        "url": "https://spaceflightnow.com/2026/09/05/live-coverage-spacex-to-launch-80th-starlink-mission-of-2026/",
+        "imageUrl": "http://spaceflightnow.com/wp-content/uploads/2026/04/20260414-Falcon-9-File.jpg",
+        "newsSite": "Spaceflight Now",
+        "summary": "SpaceX decided to shift all Starlink missions flying on Falcon 9 rockets to the West Coast as it pushes towards the debut of its Starship-Super Heavy in Florida. Liftoff of the Starlink 15-24 mission from Vandenberg Space Force Base is scheduled during a window that opens at 3:59 a.m. PDT (6:59 a.m. EDT / 1059 UTC).",
+        "publishedAt": "2026-09-05T22:06:47Z"
+      },
+      {
+        "id": 39821,
+        "title": "Igniting Roman’s Journey",
+        "url": "https://www.nasa.gov/image-article/igniting-romans-journey/",
+        "imageUrl": "https://images-assets.nasa.gov/image/NHQ202608300037/NHQ202608300037~large.jpg",
+        "newsSite": "NASA",
+        "summary": "Now on a three-month, million-mile journey to its final orbit, NASA’s Nancy Grace Roman Space Telescope will soon reveal the universe’s darkest secrets. The mission launched at 7:26 a.m. EDT on Aug. 30 aboard a SpaceX Falcon Heavy rocket from Launch Complex 39A at the agency’s Kennedy Space Center in Florida. Roman pairs a large […]",
+        "publishedAt": "2026-09-03T14:24:23Z"
+      },
+      {
+        "id": 39745,
+        "title": "NASA’s Nancy Grace Roman Space Telescope Launches",
+        "url": "https://www.nasa.gov/image-article/nasas-nancy-grace-roman-space-telescope-launches/",
+        "imageUrl": "https://www.nasa.gov/wp-content/uploads/2026/08/nhq20260830-admin-0001orig.jpg",
+        "newsSite": "NASA",
+        "summary": "NASA’s Nancy Grace Roman Space Telescope, aboard a SpaceX Falcon Heavy rocket, transits the Sun during launch from the agency’s Kennedy Space Center in Florida on Aug. 30, 2026. Roman is named after the agency’s first chief astronomer. Roman will survey billions of stars and galaxies with a field of view far larger than Hubble’s, […]",
+        "publishedAt": "2026-08-31T14:10:31Z"
+      },
+      {
+        "id": 39739,
+        "title": "Roman lifts off on a mission to survey the infrared sky",
+        "url": "https://www.esa.int/ESA_Multimedia/Images/2026/08/Roman_lifts_off_on_a_mission_to_survey_the_infrared_sky",
+        "imageUrl": "https://www.esa.int/var/esa/storage/images/esa_multimedia/images/2026/08/roman_lifts_off_on_a_mission_to_survey_the_infrared_sky/27439669-7-eng-GB/Roman_lifts_off_on_a_mission_to_survey_the_infrared_sky_card_full.jpg",
+        "newsSite": "ESA",
+        "summary": "NASA’s Nancy Grace Roman Space Telescope lifted off on a SpaceX Falcon Heavy rocket from NASA’s Kennedy Space Center in Florida, USA, at 07:26 EDT / 12:26 BST/ 13:26 CEST on 30 August 2026. With the successful launch, Roman began its mission to survey the sky in visible to near-infrared light to help reveal the nature of dark energy and dark matter. The telescope will also investigate the true diversity of exoplanets in our galaxy.",
+        "publishedAt": "2026-08-31T07:00:00Z"
+      },
+      {
+        "id": 39730,
+        "title": "NASA’s Dark Universe-Seeking Nancy Grace Roman Space Telescope Launches",
+        "url": "https://www.nasa.gov/news-release/nasas-dark-universe-seeking-nancy-grace-roman-space-telescope-launches/",
+        "imageUrl": "https://images-assets.nasa.gov/image/NHQ20260830_admin_0002/NHQ20260830_admin_0002~large.jpg",
+        "newsSite": "NASA",
+        "summary": "Now on a three-month, million-mile journey to its final orbit, NASA’s Nancy Grace Roman Space Telescope will soon reveal the universe’s darkest secrets. The mission launched at 7:26 a.m. EDT Sunday aboard a SpaceX Falcon Heavy rocket from Launch Complex 39A at the agency’s Kennedy Space Center in Florida. Roman pairs a large field of […]",
+        "publishedAt": "2026-08-30T13:18:06Z"
+      }
+    ],
+    "starship": [
+      {
+        "id": 41014,
+        "title": "Starship V3 build and test timelines point toward rapid cadence",
+        "url": "https://www.nasaspaceflight.com/2026/12/starship-v3-build-timelines/",
+        "imageUrl": "https://www.nasaspaceflight.com/wp-content/uploads/2026/11/Ship-39-in-Starfactory-before-rolling-to-Mega-Bay-2-1920x1082-1.jpg",
+        "newsSite": "NASASpaceflight",
+        "summary": "With four Starship Version 3 (V3) flights now complete, SpaceX’s production line at Starbase is…\r\nThe post Starship V3 build and test timelines point toward rapid cadence appeared first on NASASpaceFlight.com.",
+        "publishedAt": "2026-12-01T15:44:49Z"
+      },
+      {
+        "id": 40860,
+        "title": "When will humans actually fly on Starship?",
+        "url": "https://arstechnica.com/space/2026/11/when-will-humans-actually-fly-on-starship/",
+        "imageUrl": "https://cdn.arstechnica.net/wp-content/uploads/2026/11/spaceX.jpeg",
+        "newsSite": "Arstechnica",
+        "summary": "All estimates of human spaceflight on Starship should be taken with a gigantic grain of salt.",
+        "publishedAt": "2026-11-16T19:46:08Z"
+      },
+      {
+        "id": 40851,
+        "title": "Starship Returns to its Launch Pad From Orbit",
+        "url": "https://www.spacescout.info/2026/11/starship-returns-to-its-launch-pad-from-orbit/",
+        "imageUrl": "https://i0.wp.com/www.spacescout.info/wp-content/uploads/2026/11/Remotes_Logo-7-scaled.jpg",
+        "newsSite": "Space Scout",
+        "summary": "Starship has completed its most ambitious test flight yet, with Ship 42 achieving the system’s first ever catch from orbit",
+        "publishedAt": "2026-11-15T21:27:36Z"
+      },
+      {
+        "id": 40848,
+        "title": "With Starship catch, SpaceX still shows it can dazzle the world",
+        "url": "https://arstechnica.com/space/2026/11/with-starship-catch-spacex-still-shows-it-can-dazzle-the-world/",
+        "imageUrl": "https://cdn.arstechnica.net/wp-content/uploads/2026/11/GettyImages-2304631389.jpg",
+        "newsSite": "Arstechnica",
+        "summary": "It felt like stepping into the future.",
+        "publishedAt": "2026-11-15T00:40:59Z"
+      },
+      {
+        "id": 40847,
+        "title": "SpaceX Catches a Starship",
+        "url": "https://spacepolicyonline.com/news/spacex-catches-a-starship/",
+        "imageUrl": "https://spacepolicyonline.com/wp-content/uploads/2026/11/IFT-15-before-launch-3-278x300.jpg",
+        "newsSite": "SpacePolicyOnline.com",
+        "summary": "SpaceX’s 15th Starship Integrated Flight Test (IFT-15) returned to Earth today and was “caught” back at the launch tower after orbiting Earth 14 times. It’s a milestone achievement for the […]",
+        "publishedAt": "2026-11-14T21:53:18Z"
+      },
+      {
+        "id": 40845,
+        "title": "Starship flight 15 powers to orbit—setting up a possible catch on Saturday",
+        "url": "https://arstechnica.com/space/2026/11/starship-flight-15-powers-to-orbit-setting-up-a-possible-catch-on-saturday/",
+        "imageUrl": "https://cdn.arstechnica.net/wp-content/uploads/2026/11/GettyImages-2305018954.jpg",
+        "newsSite": "Arstechnica",
+        "summary": "One way or another, the company will get some more data on Saturday.",
+        "publishedAt": "2026-11-14T00:49:13Z"
+      },
+      {
+        "id": 40844,
+        "title": "Starship IFT-15 is in Orbit — Will it be “Caught” When It Returns to Earth?",
+        "url": "https://spacepolicyonline.com/news/starship-ift-15-is-in-orbit-will-it-be-caught-when-it-returns-to-earth/",
+        "imageUrl": "https://spacepolicyonline.com/wp-content/uploads/2026/11/IFT-15-before-launch-3-278x300.jpg",
+        "newsSite": "SpacePolicyOnline.com",
+        "summary": "SpaceX launched the 15th Starship Integrated Flight Test (IFT-15) early this evening from Starbase, Texas. Plans to bring the first stage Booster back to the launch tower for a “catch” […]",
+        "publishedAt": "2026-11-13T23:54:54Z"
+      },
+      {
+        "id": 40843,
+        "title": "Live Coverage: Starship Flight 15 attempts to recover full vehicle in double launch pad catch",
+        "url": "https://spaceflightnow.com/2026/11/13/live-coverage-starship-flight-15-attempts-to-recover-full-vehicle-in-double-launch-pad-catch/",
+        "imageUrl": "https://spaceflightnow.com/wp-content/uploads/2026/11/20261113-Starship-wide.jpg",
+        "newsSite": "Spaceflight Now",
+        "summary": "Liftoff of the integrated Starship vehicle from Starbase in Texas is scheduled during a 75-minute launch window that opens at 4:45 p.m. CST (5:45 p.m. EST / 2245 UTC) on Friday, Nov. 13.",
+        "publishedAt": "2026-11-13T19:15:11Z"
+      }
+    ]
   }
 }

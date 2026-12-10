@@ -1,6 +1,8 @@
 /**
- * Fetches JWST + Roman trajectories and the Sun vector from JPL Horizons,
- * and writes public/data/telescopes.json.
+ * Fetches JWST, Roman and Euclid trajectories and the Sun vector from JPL Horizons,
+ * plus the Earth-orbiting observatories (Hubble, Chandra, TESS from Horizons;
+ * Fermi from CelesTrak elements, which Horizons does not carry), and writes
+ * public/data/telescopes.json.
  *
  * Runs in CI (GitHub Actions), never in the browser: Horizons has no CORS headers
  * and we do not want the client making 4 upstream calls per page view.
@@ -8,7 +10,9 @@
 import { writeFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { vectors, currentPosition, magnitude, BODIES } from './lib/horizons.mjs';
+import { vectors, currentPosition, vectorAt, magnitude, BODIES } from './lib/horizons.mjs';
+import { fetchElements, propagateSeries } from './lib/tle.mjs';
+import { orbitFigures, positionAt, compact } from './lib/orbit.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = resolve(ROOT, 'public/data/telescopes.json');
@@ -23,6 +27,98 @@ const DAY = 86400000;
  */
 const L2_RATIO = 0.0100038;
 
+/**
+ * The Earth-orbiting observatories. Each arc is dense enough to interpolate the
+ * live position from, and long enough to survive a few missed refreshes: the
+ * page moves each craft along its arc by wall-clock time, so a 95-minute orbit
+ * isn't frozen at wherever it was when CI last ran.
+ *   back/ahead  hours either side of now; at least one full revolution each way
+ *   step        Hubble and Fermi lap Earth in ~95 min — 3-minute samples
+ *
+ * `lookahead` continues each path to LOOKAHEAD_HOURS for the page's time-lapse,
+ * which plays all four forward on one clock — far enough for TESS to complete a
+ * ~13-day orbit. The page reads between samples with fourth-order tangents
+ * (src/scene/track.js), and the steps are what that needs: Hubble and Fermi
+ * under 1 km at 5 minutes; Chandra's perigee is the sharpest turn here, 45 km
+ * and 1% of speed off at 30-minute samples, ~2 km at 15 (`npm run test:track`).
+ */
+const LOOKAHEAD_HOURS = 16 * 24;
+const NEAR_EARTH = {
+  hubble: { source: 'horizons', back: 2, ahead: 26, step: 3, lookahead: 5 },
+  fermi: { source: 'celestrak', norad: 33053, label: 'Fermi Gamma-ray Space Telescope', back: 2, ahead: 26, step: 3, lookahead: 5 },
+  chandra: { source: 'horizons', back: 66, ahead: 72, step: 15, lookahead: 15 },
+  // TESS's dense arc already reaches the look-ahead horizon.
+  tess: { source: 'horizons', back: 16 * 24, ahead: LOOKAHEAD_HOURS, step: 180 },
+};
+
+/**
+ * The look-ahead as { start, stepMinutes, xyz } — a flat, 0.1 km-rounded list
+ * rather than an object per sample. Hubble alone is ~4,600 samples over 16
+ * days, and the per-sample timestamp would be most of the file.
+ */
+function packLookahead(points, stepMinutes) {
+  const xyz = [];
+  for (const p of points) xyz.push(Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10, Math.round(p.z * 10) / 10);
+  return { start: points[0].t, stepMinutes, xyz };
+}
+
+async function nearEarthBody(key, spec, now) {
+  const minute = Math.floor(now.getTime() / 60000) * 60000;
+  const start = new Date(minute - spec.back * 3600000);
+  const stop = new Date(minute + spec.ahead * 3600000);
+
+  let points;
+  let omm = null; // Fermi's elements, reused for the look-ahead: one CelesTrak request per run
+  let coverage = null;
+  let extra = {};
+  if (spec.source === 'horizons') {
+    const res = await vectors(BODIES[key].id, { start, stop, step: `${spec.step}m`, precise: true });
+    points = res.points;
+    coverage = res.coverage;
+    extra = { naifId: BODIES[key].id, arcClamped: res.clamped };
+  } else {
+    omm = await fetchElements(spec.norad);
+    points = propagateSeries(omm, { start, stop, stepMinutes: spec.step });
+    // The age of the elements is the honest error bar on a TLE position.
+    extra = { noradId: String(spec.norad), elementsEpoch: `${omm.EPOCH}Z` };
+  }
+
+  // Look-ahead for the time-lapse. Best effort: without it the body still has
+  // its real-time arc, and the page just ends the time-lapse sooner.
+  let lookahead = null;
+  if (spec.lookahead) {
+    const step = spec.lookahead;
+    // First sample one step after the dense arc's last, on the same grid.
+    const from = new Date(Date.parse(points.at(-1).t) + step * 60000);
+    const to = new Date(minute + LOOKAHEAD_HOURS * 3600000);
+    try {
+      const ahead = spec.source === 'horizons'
+        ? (await vectors(BODIES[key].id, { start: from, stop: to, step: `${step}m`, precise: true })).points
+        : propagateSeries(omm, { start: from, stop: to, stepMinutes: step });
+      // Uniform spacing is what lets the page rebuild timestamps from the step.
+      const uniform = ahead.every((p, i) => i === 0
+        || Date.parse(p.t) - Date.parse(ahead[i - 1].t) === step * 60000);
+      if (ahead.length > 1 && uniform) lookahead = packLookahead(ahead, step);
+      else console.warn(`  ${key} look-ahead not uniform, skipped`);
+    } catch (err) {
+      console.warn(`  ${key} look-ahead skipped: ${err.message}`);
+    }
+  }
+
+  const position = positionAt(points, now.getTime()) ?? points[0];
+  return {
+    label: spec.label ?? BODIES[key].label,
+    source: spec.source,
+    ...extra,
+    position,
+    rangeFromEarth: magnitude(position),
+    orbit: orbitFigures(points, now),
+    arc: compact(points),
+    ...(lookahead ? { lookahead } : {}),
+    ...(coverage ? { coverage } : {}),
+  };
+}
+
 function l2From(sun) {
   const r = magnitude(sun);
   const d = r * L2_RATIO;
@@ -34,9 +130,10 @@ async function main() {
   const now = new Date();
 
   // --- Trajectory arcs -------------------------------------------------------
-  // JWST: 10 months back + 3 forward shows a full ~6-month halo loop and where
-  // it is heading. Roman: from launch to wherever its short arc currently ends.
-  const [jwstArc, romanArc, sunArc] = await Promise.all([
+  // JWST and Euclid: 10 months back + 3 forward shows a full ~6-month halo
+  // loop and where each is heading. Roman: from launch to wherever its short
+  // arc currently ends.
+  const [jwstArc, romanArc, euclidArc, sunArc] = await Promise.all([
     vectors(BODIES.jwst.id, {
       start: new Date(now.getTime() - 300 * DAY),
       stop: new Date(now.getTime() + 90 * DAY),
@@ -47,6 +144,11 @@ async function main() {
       stop: new Date(now.getTime() + 120 * DAY),
       step: '1d',
     }),
+    vectors(BODIES.euclid.id, {
+      start: new Date(now.getTime() - 300 * DAY),
+      stop: new Date(now.getTime() + 90 * DAY),
+      step: '5d',
+    }),
     vectors(BODIES.sun.id, {
       start: new Date(now.getTime() - 300 * DAY),
       stop: new Date(now.getTime() + 90 * DAY),
@@ -55,18 +157,36 @@ async function main() {
   ]);
 
   // --- Current positions -----------------------------------------------------
-  const [jwstNow, romanNow, sunNow] = await Promise.all([
+  const [jwstNow, romanNow, euclidNow, sunNow] = await Promise.all([
     currentPosition(BODIES.jwst.id),
     currentPosition(BODIES.roman.id),
+    currentPosition(BODIES.euclid.id),
     currentPosition(BODIES.sun.id),
   ]);
+
+  // Earth-orbiting observatories. One failing (CelesTrak throttling, a Horizons
+  // hiccup on one target) drops that body from the snapshot — its panel shows
+  // its empty state — instead of throwing away every telescope.
+  const nearKeys = Object.keys(NEAR_EARTH);
+  const near = await Promise.allSettled(nearKeys.map((k) => nearEarthBody(k, NEAR_EARTH[k], now)));
+  const nearBodies = {};
+  near.forEach((r, i) => {
+    if (r.status === 'fulfilled') nearBodies[nearKeys[i]] = r.value;
+    else console.warn(`  ${nearKeys[i]} skipped: ${r.reason?.message ?? r.reason}`);
+  });
 
   const l2 = l2From(sunNow);
   const romanRange = magnitude(romanNow);
   const jwstRange = magnitude(jwstNow);
 
   // Distance from each observatory to the L2 point right now.
-  const toL2 = (p) => Math.hypot(p.x - l2.x, p.y - l2.y, p.z - l2.z);
+  const toL2 = (p, at = l2) => Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z);
+  // Roman's short arc can end inside currentPosition's window, which then
+  // reads one minute-resolution sample (at now, or at the arc's last minute,
+  // flagged stale) instead of the daily one the Sun came from. Measure Roman
+  // against L2 at its own sample's minute: L2 moves ~1° a day, so a midnight
+  // Sun is up to ~13,000 km of drift off, and a stale sample weeks off.
+  const romanL2 = romanNow.t !== sunNow.t ? l2From(await vectorAt(BODIES.sun.id, romanNow.t)) : l2;
 
   const payload = {
     generatedAt: now.toISOString(),
@@ -90,29 +210,51 @@ async function main() {
         naifId: BODIES.roman.id,
         position: romanNow,
         rangeFromEarth: romanRange,
-        rangeFromL2: toL2(romanNow),
+        rangeFromL2: toL2(romanNow, romanL2),
+        // L2's distance at the position's moment, for "still to travel".
+        l2Distance: romanL2.distance,
         // Roman is cruising to L2 until ~late Nov 2026. Flip to 'operational'
         // automatically once it is inside the halo neighbourhood.
-        phase: toL2(romanNow) < 4e5 ? 'operational' : 'cruise',
-        cruiseProgress: Math.min(1, romanRange / l2.distance),
+        phase: toL2(romanNow, romanL2) < 4e5 ? 'operational' : 'cruise',
+        cruiseProgress: Math.min(1, romanRange / romanL2.distance),
         arc: romanArc.points,
         coverage: romanArc.coverage,
         // Surfaced so the UI can warn instead of silently drawing a stale arc.
         arcClamped: romanArc.clamped,
       },
+      euclid: {
+        label: BODIES.euclid.label,
+        naifId: BODIES.euclid.id,
+        position: euclidNow,
+        rangeFromEarth: magnitude(euclidNow),
+        rangeFromL2: toL2(euclidNow),
+        phase: 'operational',
+        arc: euclidArc.points,
+        coverage: euclidArc.coverage,
+      },
+      ...nearBodies,
     },
     sunArc: sunArc.points,
   };
 
   await mkdir(dirname(OUT), { recursive: true });
-  await writeFile(OUT, JSON.stringify(payload, null, 2));
+  // Compact: the near-Earth arcs are ~1,500 samples, which indented JSON
+  // nearly triples for no reader's benefit.
+  await writeFile(OUT, JSON.stringify(payload));
 
   console.log(
     `telescopes.json written\n` +
     `  JWST  ${(jwstRange / 1e6).toFixed(4)}M km from Earth, ${(toL2(jwstNow) / 1e3).toFixed(0)}k km from L2, ${jwstArc.points.length} arc pts\n` +
-    `  Roman ${(romanRange / 1e6).toFixed(4)}M km from Earth, ${(toL2(romanNow) / 1e3).toFixed(0)}k km from L2, ${romanArc.points.length} arc pts` +
-    (romanArc.clamped ? ' (arc clamped to available coverage)' : '') + '\n' +
-    `  L2    ${(l2.distance / 1e6).toFixed(4)}M km`,
+    `  Roman ${(romanRange / 1e6).toFixed(4)}M km from Earth, ${(toL2(romanNow, romanL2) / 1e3).toFixed(0)}k km from L2, ${romanArc.points.length} arc pts` +
+    (romanArc.clamped ? ' (arc clamped to available coverage)' : '') +
+    (romanNow.stale ? ` (position as of ${romanNow.t}, where the arc ends)` : '') + '\n' +
+    `  Euclid ${(magnitude(euclidNow) / 1e6).toFixed(4)}M km from Earth, ${(toL2(euclidNow) / 1e3).toFixed(0)}k km from L2, ${euclidArc.points.length} arc pts\n` +
+    `  L2    ${(l2.distance / 1e6).toFixed(4)}M km\n` +
+    Object.entries(nearBodies).map(([k, b]) => `  ${k.padEnd(7)} ${(b.rangeFromEarth / 1e3).toFixed(1)}k km from Earth's centre, `
+      + `period ${b.orbit?.periodMinutes.toFixed(1)} min, perigee ${b.orbit?.perigeeKm.toFixed(0)} km, `
+      + `apogee ${b.orbit?.apogeeKm.toFixed(0)} km, incl ${b.orbit?.inclinationDeg.toFixed(2)}°, ${b.arc.length} arc pts`
+      + (b.lookahead ? ` + ${b.lookahead.xyz.length / 3} look-ahead to `
+        + new Date(Date.parse(b.lookahead.start) + (b.lookahead.xyz.length / 3 - 1) * b.lookahead.stepMinutes * 60000).toISOString().slice(0, 16) : '')).join('\n'),
   );
 }
 

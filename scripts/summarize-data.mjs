@@ -42,7 +42,9 @@ if (tel) {
   say();
   say('| body | range from Earth | range from L2 | arc pts | span | end-clamped | coverage ends |');
   say('|---|---|---|---|---|---|---|');
+  const nearEarth = [];
   for (const [key, b] of Object.entries(tel.bodies ?? {})) {
+    if (b.rangeFromL2 == null) { nearEarth.push([key, b]); continue; }
     const arc = b.arc ?? [];
     const span = arc.length
       ? `${arc[0].t.slice(0, 10)} → ${arc.at(-1).t.slice(0, 10)}`
@@ -52,6 +54,27 @@ if (tel) {
       + `${b.arcClamped ? '**yes**' : 'no'} | ${b.coverage?.notAfter ?? '—'} |`);
   }
   say();
+  // Earth-orbiting telescopes. The page moves these along their arcs by wall
+  // clock and hides them once the arc runs out, so "arc ends" is the deadline
+  // by which the next good fetch has to land. Fermi's error bar is the age of
+  // its elements.
+  if (nearEarth.length) {
+    say('| earth orbiter | source | arc pts | arc ends | period | perigee–apogee (geocentric) | note |');
+    say('|---|---|---|---|---|---|---|');
+    for (const [key, b] of nearEarth) {
+      const arc = b.arc ?? [];
+      const o = b.orbit;
+      const note = b.source === 'celestrak'
+        ? `elements ${ageOf(b.elementsEpoch)}`
+        : (b.arcClamped ? '**arc end-clamped**' : '');
+      say(`| ${key} | ${b.source ?? '—'} | ${arc.length} | ${arc.at(-1)?.t?.slice(0, 16) ?? '—'} | `
+        + `${o ? `${(o.periodMinutes / 60).toFixed(2)} h` : '—'} | `
+        + `${o ? `${o.perigeeKm.toFixed(0)}–${o.apogeeKm.toFixed(0)} km` : '—'} | ${note} |`);
+    }
+    const missing = ['hubble', 'chandra', 'tess', 'fermi'].filter((k) => !tel.bodies?.[k]);
+    if (missing.length) say(`\n⚠️ missing from snapshot: ${missing.join(', ')} — check the fetch log.`);
+    say();
+  }
   // Geometry sanity: JWST's halo should sweep a wide range of L2 offsets rather
   // than sitting at one radius, and the arc should not be a near-straight line.
   const j = tel.bodies?.jwst;
@@ -70,15 +93,19 @@ if (tel) {
   say();
 }
 
-const ship = await load('starship.json');
-if (ship) {
-  say(`**starship.json** — ${ageOf(ship.generatedAt)} · source \`${ship.source}\``
-    + `${ship.stale ? ' · ⚠️ DEV MIRROR, data is stale' : ''}`);
+const sx = await load('spacex.json');
+if (sx) {
+  say(`**spacex.json** — ${ageOf(sx.generatedAt)} · source \`${sx.source}\``
+    + `${sx.stale ? ' · ⚠️ DEV MIRROR, data is stale' : ''}${sx.seeded ? ' · ⚠️ SEED DATA, fetcher did not run' : ''}`);
   say();
-  say(`- next: ${ship.next ? `**${ship.next.name}** @ ${ship.next.net} (${ship.next.status?.name ?? '?'})` : '**none**'}`);
-  say(`- upcoming: ${ship.upcoming?.length ?? 0} · previous: ${ship.previous?.length ?? 0}`);
-  const o = ship.outcomes ?? {};
-  say(`- outcomes across returned flights: ${o.success ?? 0} success / ${o.failure ?? 0} failure / ${o.other ?? 0} other`);
+  for (const [key, r] of Object.entries(sx.rockets ?? {})) {
+    const b = r.next?.boosters?.[0];
+    say(`- ${key}: next ${r.next ? `**${r.next.name}** @ ${r.next.net} (${r.next.status?.name ?? '?'})` : '**none**'}`
+      + `${b?.serial ? ` · ${b.serial} flight ${b.flightNumber ?? '?'}` : ''}`
+      + ` · upcoming ${r.upcoming?.length ?? 0} · previous ${r.previous?.length ?? 0}`
+      + ` · landings ${r.landings?.succeeded ?? 0}/${r.landings?.attempted ?? 0}`
+      + ` · timeline ${r.profile?.length ?? 0}`);
+  }
   say();
 }
 

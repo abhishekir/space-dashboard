@@ -1,0 +1,501 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import {
+  createSky, createEarth, createGlowSprite, createLabel, renderOverlay, MODEL_LAYER, setLayer,
+  makeThickLine, gradientColors, createComposer, createSpaceEnvironment, frameObjects,
+  createFlow, sunDirectionEarthFixed, disposeObject,
+} from './common.js';
+import { buildStarship, buildFalcon9, buildFalconHeavy } from './rockets.js';
+
+/**
+ * One scene for every SpaceX vehicle (Falcon 9, Falcon Heavy, Starship), in
+ * two modes:
+ *   'vehicle' — the selected rocket's model, slowly rotating.
+ *   'profile' — Earth with its next launch site and, where the orbit class
+ *               fixes it, a computed ground track.
+ *
+ * IMPORTANT HONESTY NOTE, reflected in the UI: there is no public live
+ * telemetry feed for any of these vehicles. A track drawn here is computed
+ * from the launch site and an inclination implied by the orbit class, not a
+ * downlink — and when the orbit class does not imply one (generic "LEO"), no
+ * track is drawn at all. Launch timing and status ARE live (Launch Library 2).
+ */
+
+export const SHIP_COLORS = {
+  flame: 0xff6b35,
+  steel: 0xb8c0cc,
+  track: 0xff8c42,
+  trackDim: 0x4a2412,
+  site: 0x4ade80,
+};
+
+const EARTH_R = 4; // scene units
+const DEG = Math.PI / 180;
+
+/** Geographic lat/lon (deg) + altitude (km) -> scene vector. +Z is north. */
+function geoDir(latDeg, lonDeg) {
+  return geo(latDeg, lonDeg, 0).normalize();
+}
+
+function geo(latDeg, lonDeg, altKm = 0) {
+  const r = EARTH_R * (1 + altKm / 6371);
+  const lat = latDeg * DEG;
+  const lon = lonDeg * DEG;
+  return new THREE.Vector3(
+    r * Math.cos(lat) * Math.cos(lon),
+    r * Math.cos(lat) * Math.sin(lon),
+    r * Math.sin(lat),
+  );
+}
+
+/**
+ * Ground track of a circular orbit, including Earth's rotation.
+ *
+ * For argument of latitude u and inclination i:
+ *   lat = asin(sin i * sin u)
+ *   Δlon = atan2(cos i * sin u, cos u)
+ * then subtract Earth's rotation over the elapsed time. Standard spherical
+ * geometry — this is a real ground track, not a decorative sine wave.
+ */
+function groundTrack({
+  lat0, lon0, inclinationDeg, revolutions = 1.35, steps = 420,
+  periodMin = 90, ascentFraction = 0.06, apogeeKm = 210, descending = false,
+}) {
+  const i = inclinationDeg * DEG;
+  const pts = [];
+
+  // Argument of latitude at the launch site, so the track actually starts there.
+  const sinU0 = Math.min(1, Math.max(-1, Math.sin(lat0 * DEG) / Math.sin(i)));
+  // Two passes cross the launch latitude: northbound (u0) and southbound
+  // (π − u0). Polar and sun-synchronous launches from the US fly the latter.
+  const u0 = descending ? Math.PI - Math.asin(sinU0) : Math.asin(sinU0);
+
+  const totalU = revolutions * 2 * Math.PI;
+  const earthRateDegPerMin = 360 / (23 * 60 + 56); // sidereal day
+
+  for (let s = 0; s <= steps; s++) {
+    const f = s / steps;
+    const u = u0 + totalU * f;
+    const tMin = periodMin * revolutions * f;
+
+    const lat = Math.asin(Math.sin(i) * Math.sin(u)) / DEG;
+    const dLon = Math.atan2(Math.cos(i) * Math.sin(u), Math.cos(u))
+      - Math.atan2(Math.cos(i) * Math.sin(u0), Math.cos(u0));
+    const lon = lon0 + dLon / DEG - earthRateDegPerMin * tMin;
+
+    // Altitude: ramp up through the ascent phase, then hold.
+    const alt = f < ascentFraction
+      ? apogeeKm * Math.sin((f / ascentFraction) * (Math.PI / 2))
+      : apogeeKm;
+
+    pts.push(geo(lat, lon, alt));
+  }
+  return pts;
+}
+
+/**
+ * Bloom threshold per mode, on linear luminance. The vehicle value was first
+ * tuned (0.22) for the bare metal stack, whose highlights are narrow; once a
+ * sunlit Earth filled the background it bloomed into the same white haze. A sunlit globe filling the frame
+ * sits almost entirely above it, so in profile mode the whole disc bloomed into
+ * a white haze that buried the ground track. There, only the genuinely hot
+ * things — ice glare, the launch pin, the tracer — should glow.
+ */
+const BLOOM_THRESHOLD = { vehicle: 0.62, profile: 0.6 };
+
+export class RocketScene {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.mode = 'vehicle';
+    this._t = 0;
+
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    // Soft self-shadowing on the stack: fins, flaps and the hot-staging ring
+    // shade the hull, which is most of what makes it read as a solid object.
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(40, 1, 0.05, 3000);
+
+    this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.07;
+    this.controls.minDistance = 2;
+    this.controls.maxDistance = 60;
+    this.controls.autoRotate = true;
+    this.controls.autoRotateSpeed = 0.35;
+
+    // The stack is near-pure metal, so almost all of its shading comes from the
+    // environment map, not the lights. Without this it renders as a silhouette.
+    // Ground is the bright blue of the Earth backdrop below the stack, so the
+    // steel picks up the planet in its reflections rather than dark space.
+    this.scene.environment = createSpaceEnvironment(this.renderer, {
+      horizon: 0x9ab8de, ground: 0x2f5f9a,
+    });
+    this.scene.environmentIntensity = 1.35;
+
+    // Lights reach both the bloomed scene and the post-bloom model layer. The
+    // key and rim were 3.2 and 2.0; with the stack no longer bloomed they
+    // only need to light it, not blow out its highlights.
+    const ambient = new THREE.AmbientLight(0xffffff, 0.22);
+    const key = new THREE.DirectionalLight(0xfff0dd, 2.5);
+    this.key = key; // re-aimed at each vehicle's mid-height in _setModel
+    key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048);
+    Object.assign(key.shadow.camera, { left: -6.5, right: 6.5, top: 6.5, bottom: -6.5, near: 1, far: 40 });
+    key.shadow.bias = -0.0004;
+    key.shadow.normalBias = 0.02;
+    key.shadow.radius = 3;
+    const rim = new THREE.DirectionalLight(0x6ea0ff, 1.3);
+    rim.position.set(-8, 2, -6);
+    const fill = new THREE.DirectionalLight(0xffffff, 0.6);
+    fill.position.set(2, -6, 4);
+    for (const l of [ambient, key, rim, fill]) {
+      l.layers.enable(MODEL_LAYER);
+      this.scene.add(l);
+    }
+    this.scene.add(key.target);
+
+    this.sky = createSky({ stars: 9000, radius: 700 });
+    this.scene.add(this.sky);
+
+    // Vehicle-mode backdrop: real Earth curving away below the stack. Purely
+    // scenic — this is a model view, and the copy never places the vehicle.
+    this.backdrop = createEarth(140, {
+      atmosphere: 1.03, maxAniso: this.renderer.capabilities.getMaxAnisotropy(),
+    });
+    this.backdrop.position.set(-70, -168, -150);
+    this._orientBackdrop(26, -97); // Starbase until a vehicle's data arrives
+    // Low sun from the right: a long terminator and city lights on the left.
+    this.backdrop.userData.setSunDir(new THREE.Vector3(0.95, 0.38, -0.45).normalize());
+    this.scene.add(this.backdrop);
+
+    // --- vehicle mode ---
+    this.vehicleKey = 'starship';
+    this._setModel('starship', null);
+
+    // --- profile mode ---
+    this.globe = new THREE.Group();
+    this.globe.visible = false;
+    // Earth-fixed +Z north -> world +Y, so north is up on screen and the
+    // camera's idle orbit (around +Y) turns about Earth's axis.
+    this.globe.rotation.x = -Math.PI / 2;
+    this.earth = createEarth(EARTH_R, {
+      atmosphere: 1.045, maxAniso: this.renderer.capabilities.getMaxAnisotropy(),
+    });
+    this.earth.userData.setSunDir(new THREE.Vector3(1, 0.4, 0.3).normalize());
+    this.globe.add(this.earth);
+    this.scene.add(this.globe);
+
+    this.composer = createComposer(this.renderer, this.scene, this.camera, {
+      strength: 0.6, threshold: BLOOM_THRESHOLD.vehicle,
+    });
+    this._lineMaterials = [];
+    this._labels = [];
+
+    this._onResize = () => this.resize();
+    window.addEventListener('resize', this._onResize);
+    this.resize();
+    this.setMode('vehicle');
+  }
+
+  /** Turn the backdrop globe so a launch site sits under the stack, north up. */
+  _orientBackdrop(lat, lon) {
+    const site = geoDir(lat, lon);
+    const underStack = this.backdrop.position.clone().negate().normalize();
+    this.backdrop.quaternion.setFromUnitVectors(site, underStack);
+    const north = new THREE.Vector3(0, 0, 1).applyQuaternion(this.backdrop.quaternion);
+    const wantNorth = new THREE.Vector3(0, 1, 0).projectOnPlane(underStack).normalize();
+    const twist = new THREE.Quaternion().setFromUnitVectors(north.projectOnPlane(underStack).normalize(), wantNorth);
+    this.backdrop.quaternion.premultiply(twist);
+  }
+
+  /**
+   * Build the model for a vehicle. Details follow the data: Falcon first
+   * stages carry soot in proportion to the booster's real flight count (a
+   * first-flight core is clean), and Falcon 9 carries Dragon instead of a
+   * fairing when its next flight has a spacecraft stage.
+   */
+  _setModel(key, rocket) {
+    if (this.stack) {
+      this.scene.remove(this.stack);
+      // Every texture slot: the Starship steel's roughness maps and the grid
+      // fins' alpha map were left on the GPU by a map-only dispose.
+      disposeObject(this.stack);
+    }
+    const next = rocket?.next;
+    const sootFor = (b) => {
+      const n = b?.flightNumber ?? 1;
+      return n > 1 ? Math.min(1, 0.3 + (n - 1) * 0.06) : 0;
+    };
+    const core = next?.boosters?.find((b) => b.type !== 'Side Booster') ?? next?.boosters?.[0];
+    const side = next?.boosters?.find((b) => b.type === 'Side Booster');
+    let model;
+    if (key === 'falcon9') {
+      model = buildFalcon9({ soot: sootFor(core), payload: next?.spacecraft ? 'dragon' : 'fairing' });
+    } else if (key === 'falconheavy') {
+      model = buildFalconHeavy({ soot: sootFor(core), sideSoot: sootFor(side ?? core) });
+    } else {
+      model = buildStarship();
+    }
+    this.stack = setLayer(model, MODEL_LAYER);
+    // Open on a three-quarter angle; for Starship that is the bare-steel
+    // side, with the tiled windward face turning into view.
+    this.stack.rotation.y = 2.6;
+    this.stack.visible = this.mode !== 'profile';
+    this.scene.add(this.stack);
+
+    // Key light and its shadow camera follow the vehicle's mid-height.
+    const mid = new THREE.Vector3(0, (model.userData.totalHeight ?? 10) / 2, 0);
+    this.key.target.position.copy(mid);
+    this.key.position.copy(mid).add(new THREE.Vector3(6, 9, 8));
+    const half = (model.userData.totalHeight ?? 10) * 0.62;
+    Object.assign(this.key.shadow.camera, { left: -half, right: half, top: half, bottom: -half });
+    this.key.shadow.camera.updateProjectionMatrix();
+  }
+
+  /**
+   * Inclination implied by the orbit class, or null when it is not implied.
+   * LL2 does not publish inclination. Sun-synchronous and polar orbits fix it
+   * by definition; a GTO/GEO mission flies due east, so its inclination is
+   * the launch latitude. Anything else (plain "LEO", ISS, Starlink shells…)
+   * is left undrawn rather than guessed. Starship keeps its original rule:
+   * the planned profile flies due east from Starbase.
+   */
+  static inclinationFor(key, next, lat) {
+    const abbrev = (next?.mission?.orbitAbbrev ?? '').toUpperCase();
+    if (key === 'starship') return { deg: Math.max(Math.abs(lat) + 0.5, 26.5), basis: 'due east from the launch site' };
+    if (abbrev === 'SSO') return { deg: 97.6, basis: 'typical sun-synchronous inclination' };
+    if (abbrev === 'PO') return { deg: 90, basis: 'polar orbit' };
+    if (['GTO', 'GEO', 'GSO', 'SUB-GTO', 'SUPER-GTO'].includes(abbrev)) {
+      return { deg: Math.max(Math.abs(lat) + 0.5, 0.5), basis: 'due east from the launch site, as GTO missions fly' };
+    }
+    return null;
+  }
+
+  /** Select a vehicle and its data (`spacex.json`'s `rockets[key]`). */
+  setVehicle(key, rocket, { accent = SHIP_COLORS.track } = {}) {
+    this.vehicleKey = key;
+    this.data = rocket;
+    this._setModel(key, rocket);
+
+    const next = rocket?.next;
+    const pad = next?.pad;
+    // A site only from a real next flight. The old default (Starbase) pinned
+    // "Launch site" on a pad Falcon Heavy never uses, turned the globe to it,
+    // and drew Starship a due-east track for a flight that didn't exist.
+    this.hasSite = Number.isFinite(pad?.latitude) && Number.isFinite(pad?.longitude);
+    const lat = this.hasSite ? pad.latitude : 0;
+    const lon = this.hasSite ? pad.longitude : 0;
+    // With no site, the backdrop is plain scenery (the view note says so):
+    // equator below the stack, north up.
+    this._orientBackdrop(lat, this.hasSite ? lon : -30);
+
+    // Clear the previous vehicle's pin, label, tracks and ring — and free them;
+    // this runs on every rocket tab switch.
+    for (const o of [...this.globe.children]) {
+      if (o === this.earth) continue;
+      this.globe.remove(o);
+      disposeObject(o);
+    }
+    this._lineMaterials.length = 0;
+    this._labels.length = 0;
+    this.track = null;
+    this.flow = null;
+    this.tracer = null;
+    this.siteRing = null;
+    this._siteDir = null;
+
+    const site = geo(lat, lon, 0);
+    if (this.hasSite) {
+      const pin = createGlowSprite(SHIP_COLORS.site, 0.7);
+      pin.position.copy(site);
+      this.globe.add(pin);
+      const siteLabel = createLabel(pad?.location ?? 'Launch site', { color: '#86efac', size: 34 });
+      siteLabel.position.copy(site).multiplyScalar(1.12);
+      this.globe.add(siteLabel);
+      this._labels.push(siteLabel);
+    }
+
+    // Light the globe as it will be at the scheduled launch time: the
+    // terminator is real for that moment, and the copy says so.
+    const net = Date.parse(next?.net ?? '');
+    this._sunEarthFixed = sunDirectionEarthFixed(Number.isFinite(net) ? new Date(net) : new Date());
+    this.earth.userData.setSunDir(this._sunEarthFixed.clone().applyEuler(this.globe.rotation));
+
+    const inc = this.hasSite ? RocketScene.inclinationFor(key, next, lat) : null;
+    this.profileInfo = inc
+      ? { ...inc, orbit: next?.mission?.orbit ?? null }
+      : { deg: null, orbit: next?.mission?.orbit ?? null, noSite: !this.hasSite };
+    // US polar and sun-synchronous launches head south; everything else here
+    // flies its ascending pass, eastward.
+    const southbound = inc && inc.deg >= 80;
+    if (this.hasSite) {
+      this._siteDir = geoDir(lat + (southbound ? -10 : 10), lon + (southbound ? -8 : 32)).applyEuler(this.globe.rotation);
+    }
+
+    if (inc) {
+      const track = groundTrack({
+        lat0: lat, lon0: lon, inclinationDeg: inc.deg, revolutions: 1.35, descending: southbound,
+      });
+      const color = new THREE.Color(accent);
+      const line = makeThickLine(track, {
+        colors: gradientColors(track, color.clone().multiplyScalar(0.25), color),
+        width: 2.8,
+      });
+      this.globe.add(line);
+      this._lineMaterials.push(line.userData.material);
+      const glowLine = makeThickLine(track, {
+        colors: gradientColors(track, 0x000000, color),
+        width: 10, opacity: 0.18,
+      });
+      this.globe.add(glowLine);
+      this._lineMaterials.push(glowLine.userData.material);
+      this.track = track;
+
+      this.flow = createFlow(track, color, { count: 40, period: 18, size: 6 });
+      this.globe.add(this.flow);
+
+      // A travelling marker so the direction of flight is unmistakable.
+      this.tracer = createGlowSprite(SHIP_COLORS.flame, 0.55);
+      this.globe.add(this.tracer);
+    }
+
+    // Launch-site beacon: a ring on the surface that ripples outward.
+    if (this.hasSite) this._addSiteRing(site);
+
+    this.resize();
+    // Re-frame for the new model or track.
+    this.setMode(this.mode);
+  }
+
+  _addSiteRing(site) {
+    this.siteRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.06, 0.08, 48),
+      new THREE.MeshBasicMaterial({
+        color: SHIP_COLORS.site, transparent: true, opacity: 0.8,
+        side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+      }),
+    );
+    this.siteRing.position.copy(site).multiplyScalar(1.002);
+    this.siteRing.lookAt(site.clone().multiplyScalar(2));
+    this.globe.add(this.siteRing);
+  }
+
+  setMode(mode) {
+    this.mode = mode;
+    const vehicle = mode === 'vehicle';
+    this.stack.visible = vehicle;
+    this.backdrop.visible = vehicle;
+    this.globe.visible = !vehicle;
+    // The stack turns on its own axis in front of fixed lights and a fixed
+    // Earth; orbiting the camera instead would swing the backdrop out of view.
+    this.controls.autoRotate = !vehicle;
+    this.composer.userData.bloom.threshold = vehicle ? BLOOM_THRESHOLD.vehicle : BLOOM_THRESHOLD.profile;
+
+    const el = this.canvas.parentElement ?? this.canvas;
+    const w = Math.max(1, el.clientWidth);
+    const h = Math.max(1, el.clientHeight);
+    const wide = w > 900;
+    if (wide) this.camera.setViewOffset(w, h, -0.15 * w, 0, w, h);
+    else this.camera.clearViewOffset();
+    this.camera.updateProjectionMatrix();
+
+    if (vehicle) {
+      const fit = frameObjects(this.camera, this.controls, [this.stack], {
+        padding: 1.22, xBias: wide ? 0.15 : 0, aspectW: w, aspectH: h,
+      });
+      this.controls.minDistance = 3;
+      this.controls.maxDistance = 90;
+      if (fit) {
+        this.controls.target.copy(fit.center);
+        // Three-quarter view from slightly above the midpoint.
+        this.camera.position.copy(fit.center).add(
+          new THREE.Vector3(0.52, 0.30, 0.80).normalize().multiplyScalar(fit.distance),
+        );
+      }
+    } else {
+      this.controls.target.set(0, 0, 0);
+      this.controls.minDistance = EARTH_R * 1.6;
+      this.controls.maxDistance = 60;
+      // Far enough back that the globe and the full ground track both fit.
+      const fit = frameObjects(this.camera, this.controls, [this.globe], {
+        padding: 1.15, xBias: wide ? 0.15 : 0, aspectW: w, aspectH: h,
+      });
+      const dist = fit ? fit.distance : EARTH_R * 3.4;
+      // Look down on the first stretch of the track, just east of the pad.
+      const dir = (this._siteDir ?? new THREE.Vector3(0.78, -0.52, 0.35)).clone().normalize();
+      this.camera.position.copy(dir.multiplyScalar(dist));
+    }
+    this.controls.update();
+    this._fitKey = `${w}x${h}`;
+  }
+
+  resize() {
+    const el = this.canvas.parentElement ?? this.canvas;
+    const w = Math.max(1, el.clientWidth);
+    const h = Math.max(1, el.clientHeight);
+    this.renderer.setSize(w, h, false);
+    this.composer.setSize(w, h);
+    this.camera.aspect = w / h;
+    if (w > 900) this.camera.setViewOffset(w, h, -0.15 * w, 0, w, h);
+    else this.camera.clearViewOffset();
+    this.camera.updateProjectionMatrix();
+    for (const m of this._lineMaterials) m.resolution.set(w, h);
+    // Same reason as L2Scene.resize: the fit is aspect-dependent.
+    if (this._fitKey && this._fitKey !== `${w}x${h}`) {
+      clearTimeout(this._refit);
+      this._refit = setTimeout(() => this.setMode(this.mode), 150);
+    }
+  }
+
+  render(dt) {
+    this._t += dt;
+
+    if (this.mode === 'profile') {
+      if (this.track?.length && this.tracer) {
+        // Loop the tracer along the planned track, ~18 s per pass.
+        const f = (this._t % 18) / 18;
+        const idx = Math.min(this.track.length - 1, Math.floor(f * this.track.length));
+        this.tracer.position.copy(this.track[idx]);
+        this.tracer.scale.setScalar(0.55 * (1 + Math.sin(this._t * 4) * 0.12));
+      }
+      this.flow?.userData.update(this._t);
+      if (this.siteRing) {
+        const k = (this._t * 0.6) % 1;
+        this.siteRing.scale.setScalar(1 + k * 3);
+        this.siteRing.material.opacity = 0.85 * (1 - k);
+      }
+      this.earth.userData.tick(dt);
+    }
+    if (this.mode === 'vehicle') {
+      this.stack.rotation.y += dt * 0.14;
+      this.backdrop.userData.tick(dt);
+    }
+
+    this.sky.userData.material.uniforms.uTime.value = this._t;
+
+    for (const l of this._labels) {
+      const d = this.camera.position.distanceTo(l.getWorldPosition(new THREE.Vector3()));
+      const s = THREE.MathUtils.clamp(d * 0.02, 0.25, 1.1);
+      l.scale.set(s * (l.userData.aspect ?? 3), s, 1);
+    }
+
+    this.controls.update();
+    this.composer.render();
+    renderOverlay(this.renderer, this.scene, this.camera);
+  }
+
+  dispose() {
+    window.removeEventListener('resize', this._onResize);
+    clearTimeout(this._refit);
+    this.controls.dispose();
+    disposeObject(this.scene);
+    this.composer.dispose?.();
+    this.renderer.dispose();
+  }
+}

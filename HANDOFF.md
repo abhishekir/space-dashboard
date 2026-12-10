@@ -131,6 +131,10 @@ matters and it works, so this is a convenience for local iteration, not a gap.
 step summary, which now reports what each snapshot actually contains, not just step outcomes.
 
 ### 2. Deploy
+*2026-10-02:* the SpaceX fetcher (`fetch-spacex.mjs`, replacing `fetch-starship.mjs`) now makes
+4 LL2 requests per run, 8/hour — still under the unauthenticated cap, but shared runner IPs make
+`LL2_API_KEY` close to required now rather than nice-to-have.
+
 Follow `README.md` § Setup. Needs: a GitHub repo, `npx wrangler pages project create` as
 **Direct Upload**, and the `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` secrets. Add
 `LL2_API_KEY` too — GitHub runners share IPs and 15 req/hour is shared across them.
@@ -185,7 +189,7 @@ clamp kept `arcClamped` true forever. Fixed, and covered by the `romanArrived` c
 - **A daily "what changed" narrative.** Diff consecutive snapshots and have Claude write a
   short summary as another static JSON file. This needs the data committed to git for history —
   currently it is not, deliberately, to avoid repo bloat. Decide that tradeoff before building.
-- **Starship flight history.** `starship.json` already carries `previous` and `outcomes` from
+- **Starship flight history.** Done for all three rockets (2026-10-02): `spacex.json` carries `previous` and `outcomes` from
   LL2; nothing renders them yet. A flight-by-flight outcome strip would be cheap and good.
 - **Deep-link the Starship 3D mode** (`#starship/profile`) so a specific view is shareable.
 
@@ -207,6 +211,16 @@ Do not re-derive these; they cost real API calls to establish.
 | JWST arc coverage | through `2031-Sep-06` |
 | Roman launch | 2026-08-30 11:26:04 UTC, Falcon Heavy, KSC LC-39A |
 | L2 ratio | `0.0100038` × Sun distance, anti-Sun direction |
+| Euclid NAIF id | `-680` (source `Euclid_current`), verified live 2026-10-02 |
+| Hubble NAIF id | `-48` (source `hst`); ephemeris ended `2027-Feb-16 07:27:50 TDB` as of 2026-12-08 — **moves** |
+| Chandra NAIF id | `-151` (source `chandra_merged`); ended `2027-Jun-02 12:01:09 TDB` as of 2026-12-08 |
+| TESS NAIF id | `-95` (source `TESS_merged`); no end within 2027 |
+| Fermi | **not in Horizons**. CelesTrak NORAD `33053` ("FGRST (GLAST)"); Hubble is NORAD `20580` |
+| TLE frame check | Hubble TLE vs Horizons `-48`: 0.3 km over 4 h, 2026-12-08 (after the TDB fix) |
+| Measured orbits, 2026-12-08 | Hubble 93.9 min, 470–475 km alt; Fermi 94.3 min; Chandra 63.5 h; TESS ~12.8 d |
+| LL2 SpaceX agency id | `lsp__id=121` |
+| LL2 configs | Falcon 9 Block 5 `164`, Falcon Heavy `161`, Starship V3 `522` (V1 `464`, V2 `527`, generic `528`) |
+| LL2 `__in` filters | **silently ignored** — returns every provider; never use |
 | Starbase Pad 2 | 25.99677 N, -97.15799 W (from LL2) |
 | LL2 rate limit | 15 req/hr unauthenticated, 30 with free key, **CORS disabled** |
 | Cloudflare Pages free builds | 500/month — Git-connected builds only, not Direct Upload |
@@ -217,6 +231,67 @@ As of the 2026-09-20 snapshot: JWST 1.2166M km from Earth (422k km from L2), Rom
 nearly the same range from Earth right now, in completely different directions.
 
 ---
+
+## 2026-12-08 — Earth-orbit telescopes added
+
+Hubble, Chandra, TESS and Fermi have tabs and a new `OrbitScene` (Earth at true size, craft
+moving live along their ephemerides). Verified live against Horizons and CelesTrak from a
+machine with network access; build and `npm run shots` pass on both live and seed data.
+Found on the way and fixed: Horizons TDB timestamps (525 km in LEO), CelesTrak's 500-with-body.
+Not yet run in CI: the first Actions run should show four rows in the "earth orbiter" table of
+the step summary, and Fermi's `elements … old` should stay under a day.
+
+## 2026-12-08 — Click-to-select and time-lapse
+
+Clicking a telescope in the L2 or Earth-orbit scene selects its tab and flies there; hovering an
+untagged craft in the L2 scene shows its name. The Earth-orbit scene has a **Speed up time**
+control (100× / 1,000× / 10,000×) driven by a 16-day look-ahead the fetcher now adds to each
+Earth orbiter; tiles say "at the time shown" while it runs. Verified in the browser on live data
+(toggle, speeds, loop readout, return to real time, picking in both scenes, 414 px layout).
+The control is disabled on seed data, which has no look-ahead. Look-ahead adds roughly
+10,000 points to `telescopes.json` per run. Not done: a time-lapse for the L2 scene.
+
+## 2026-12-08 — One scene for all seven telescopes
+
+`L2Scene` and `OrbitScene` are merged into `SpaceScene`: one continuous zoom from a Hubble
+close-up out past L2, an **All orbits** button, tags on every craft with screen-space
+declutter, L2 telescopes moving by the scene clock (so the time-lapse covers them, and their
+distance tiles are live). Earth is true size with a 10 px minimum on screen; the old L2 view's
+~9× Earth is gone because it swallowed the low orbits. Fixed on the way: the sky never actually
+followed the camera (`matrixAutoUpdate` off on the group being moved), labels lagged the camera
+by a frame, normal-blended gradient trails drew dark stripes over Earth, fixed-size dashes
+shimmered, the camera was left behind when the time-lapse switched off, and the camera could
+pass into models and through Earth. Verified in the browser and `npm run shots`.
+
+## 2026-12-09 — Review fixes on PR #1
+
+Two reviews of abhishekir/space-dashboard#1; every finding fixed except where noted.
+
+- **Interpolation** moved to `src/scene/track.js`: cubic Hermite with five-point tangents
+  in time. Against 1-minute Horizons on a live snapshot, Hubble's 3/5-minute arc/look-ahead
+  join went from 68.5 km / 9.8% speed error to 0.27 km / 0.04%, the time-lapse end from
+  167 km / 16% to 0.38 km / 0.06%. Chandra now samples every 15 minutes, not 30: its
+  perigee went from 39 km / 2.6% to 0.53 km / 0.05%. The time-lapse stops one sample short
+  of each series' end. `npm run test:track` (also in CI) guards it.
+- **`updateThickLine`** writes in place, or swaps in a new geometry and disposes the old:
+  `setPositions` leaked GPU buffers every frame, and three's cached instance count cut
+  growing trails short and over-drew shrinking ones.
+- **Camera**: Earth's size is fitted before the keep-out floor, so switching from an L2 tab
+  or All orbits to Hubble no longer strands the camera thousands of km out.
+- **Fetcher**: the empty-window check compares what is sent. When an ephemeris ends inside
+  `currentPosition`'s 2-day window — before now, or later the same UTC day (missed by the
+  first fix, caught in re-review) — it reads one minute-resolution sample (at now, or the
+  arc's last minute flagged `stale`) instead of aborting the whole fetch. Roman's L2 figures
+  are measured against L2 at its sample's own minute, and a stale card says "as of".
+  `npm run test:horizons` covers both (15 cases, arc ending 48 h ago to 30 h ahead).
+- **Page**: off-clock L2 tiles revert to the snapshot's figures; "No ephemeris past" names
+  the look-ahead's end; switching back from a rocket tab mid time-lapse updates the scene
+  first; negative durations clamp; a focused tag with no free slot still claims its space;
+  flow sparks hide with their trail.
+- **Rockets**: no next flight → no pin, ring or track and copy that says why (the old
+  default was Starbase's coordinates); removed objects and every texture slot are disposed.
+  Not changed: Starship's base steel and tile textures are never drawn (only clones are),
+  so they never reach the GPU.
 
 ## Open decisions for the user
 
