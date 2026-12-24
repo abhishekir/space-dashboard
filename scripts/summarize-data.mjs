@@ -89,7 +89,8 @@ if (tel) {
   }
   say(`L2 at ${(tel.l2?.distance / 1e6).toFixed(4)}M km · Sun at `
     + `${(mag(tel.sun ?? { x: 0, y: 0, z: 0 }) / 1e6).toFixed(3)}M km · `
-    + `sunArc ${tel.sunArc?.length ?? 0} pts`);
+    + `sunArc ${tel.sunArc?.length ?? 0} pts · `
+    + (tel.moon?.arc?.length ? `Moon to ${tel.moon.arc.at(-1).t.slice(0, 10)}` : '⚠️ no Moon'));
   say();
 }
 

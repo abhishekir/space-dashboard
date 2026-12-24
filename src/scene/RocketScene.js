@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
-  createSky, createEarth, createGlowSprite, createLabel, renderOverlay, MODEL_LAYER, setLayer,
+  attachSmoothZoom, fitLineWidths, createEarth, createGlowSprite, createLabel, renderOverlay, MODEL_LAYER, setLayer,
   makeThickLine, gradientColors, createComposer, createSpaceEnvironment, frameObjects,
-  createFlow, sunDirectionEarthFixed, disposeObject,
+  createFlow, sunDirectionEarthFixed, disposeObject, compileShaders,
 } from './common.js';
+import { createSky, eclipticToEarthFixed, GALACTIC_CENTRE, GALACTIC_POLE } from './sky.js';
 import { buildStarship, buildFalcon9, buildFalconHeavy } from './rockets.js';
 
 /**
@@ -101,6 +102,23 @@ function groundTrack({
  * a white haze that buried the ground track. There, only the genuinely hot
  * things — ice glare, the launch pin, the tracer — should glow.
  */
+/**
+ * How the sky sits behind the standing vehicle: the Galactic Centre above the
+ * horizon to the left of the stack, the band climbing past it. The sky is real,
+ * its angle here is chosen — this is a model view that places the vehicle
+ * nowhere. In the flight profile the sky is turned to the launch time instead.
+ */
+const SCENIC_SKY = (() => {
+  const basis = (centre, pole) => {
+    const x = centre.clone().normalize();
+    const z = pole.clone().addScaledVector(x, -pole.dot(x)).normalize();
+    return new THREE.Matrix4().makeBasis(x, new THREE.Vector3().crossVectors(z, x), z);
+  };
+  const from = basis(GALACTIC_CENTRE, GALACTIC_POLE);
+  const to = basis(new THREE.Vector3(-0.62, 0.16, -0.77), new THREE.Vector3(-0.62, 0.55, 0.55));
+  return new THREE.Quaternion().setFromRotationMatrix(to.multiply(from.transpose()));
+})();
+
 const BLOOM_THRESHOLD = { vehicle: 0.62, profile: 0.6 };
 
 export class RocketScene {
@@ -128,14 +146,20 @@ export class RocketScene {
     this.controls.maxDistance = 60;
     this.controls.autoRotate = true;
     this.controls.autoRotateSpeed = 0.35;
+    this._zoom = attachSmoothZoom(canvas, this.controls, this.camera);
 
     // The stack is near-pure metal, so almost all of its shading comes from the
     // environment map, not the lights. Without this it renders as a silhouette.
     // Ground is the bright blue of the Earth backdrop below the stack, so the
     // steel picks up the planet in its reflections rather than dark space.
-    this.scene.environment = createSpaceEnvironment(this.renderer, {
-      horizon: 0x9ab8de, ground: 0x2f5f9a,
-    });
+    const bakeEnvironment = () => {
+      this.scene.environment = createSpaceEnvironment(this.renderer, {
+        horizon: 0x9ab8de, ground: 0x2f5f9a,
+      });
+    };
+    bakeEnvironment();
+    // Drawn on the GPU, so a lost and restored context leaves it empty.
+    canvas.addEventListener('webglcontextrestored', bakeEnvironment);
     this.scene.environmentIntensity = 1.35;
 
     // Lights reach both the bloomed scene and the post-bloom model layer. The
@@ -162,6 +186,7 @@ export class RocketScene {
 
     this.sky = createSky({ stars: 9000, radius: 700 });
     this.scene.add(this.sky);
+    this._skyFlight = new THREE.Quaternion(); // set per launch in setVehicle
 
     // Vehicle-mode backdrop: real Earth curving away below the stack. Purely
     // scenic — this is a model view, and the copy never places the vehicle.
@@ -316,7 +341,7 @@ export class RocketScene {
       pin.position.copy(site);
       this.globe.add(pin);
       const siteLabel = createLabel(pad?.location ?? 'Launch site', { color: '#86efac', size: 34 });
-      siteLabel.position.copy(site).multiplyScalar(1.12);
+      siteLabel.userData.anchor = site.clone();
       this.globe.add(siteLabel);
       this._labels.push(siteLabel);
     }
@@ -324,8 +349,11 @@ export class RocketScene {
     // Light the globe as it will be at the scheduled launch time: the
     // terminator is real for that moment, and the copy says so.
     const net = Date.parse(next?.net ?? '');
-    this._sunEarthFixed = sunDirectionEarthFixed(Number.isFinite(net) ? new Date(net) : new Date());
+    const at = Number.isFinite(net) ? new Date(net) : new Date();
+    this._sunEarthFixed = sunDirectionEarthFixed(at);
     this.earth.userData.setSunDir(this._sunEarthFixed.clone().applyEuler(this.globe.rotation));
+    // The stars over the globe are the ones over it at that moment, too.
+    this._skyFlight.copy(this.globe.quaternion).multiply(eclipticToEarthFixed(at));
 
     const inc = this.hasSite ? RocketScene.inclinationFor(key, next, lat) : null;
     this.profileInfo = inc
@@ -351,7 +379,7 @@ export class RocketScene {
       this._lineMaterials.push(line.userData.material);
       const glowLine = makeThickLine(track, {
         colors: gradientColors(track, 0x000000, color),
-        width: 10, opacity: 0.18,
+        width: 16, opacity: 0.3, soft: true,
       });
       this.globe.add(glowLine);
       this._lineMaterials.push(glowLine.userData.material);
@@ -388,10 +416,12 @@ export class RocketScene {
 
   setMode(mode) {
     this.mode = mode;
+    this._zoom.cancel();
     const vehicle = mode === 'vehicle';
     this.stack.visible = vehicle;
     this.backdrop.visible = vehicle;
     this.globe.visible = !vehicle;
+    this.sky.quaternion.copy(vehicle ? SCENIC_SKY : this._skyFlight);
     // The stack turns on its own axis in front of fixed lights and a fixed
     // Earth; orbiting the camera instead would swing the backdrop out of view.
     this.controls.autoRotate = !vehicle;
@@ -439,18 +469,67 @@ export class RocketScene {
     const el = this.canvas.parentElement ?? this.canvas;
     const w = Math.max(1, el.clientWidth);
     const h = Math.max(1, el.clientHeight);
-    this.renderer.setSize(w, h, false);
-    this.composer.setSize(w, h);
+    const sizeKey = `${w}x${h}@${this.renderer.getPixelRatio()}`;
+    if (sizeKey !== this._sizeKey) { // it reallocates every render target
+      this._sizeKey = sizeKey;
+      this.renderer.setSize(w, h, false);
+      this.composer.setSize(w, h);
+    }
     this.camera.aspect = w / h;
     if (w > 900) this.camera.setViewOffset(w, h, -0.15 * w, 0, w, h);
     else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
-    for (const m of this._lineMaterials) m.resolution.set(w, h);
+    fitLineWidths(this._lineMaterials, w, h);
+    for (const o of [this.sky, this.flow]) {
+      if (o) o.userData.material.uniforms.uPixelRatio.value = this.renderer.getPixelRatio();
+    }
     // Same reason as L2Scene.resize: the fit is aspect-dependent.
     if (this._fitKey && this._fitKey !== `${w}x${h}`) {
       clearTimeout(this._refit);
       this._refit = setTimeout(() => this.setMode(this.mode), 150);
     }
+  }
+
+  /** Render at `ratio` device pixels per CSS pixel (createResolutionGovernor). */
+  setPixelRatio(ratio) {
+    this.renderer.setPixelRatio(ratio);
+    this.composer.setPixelRatio(ratio);
+    this.resize();
+  }
+
+  /**
+   * Do the first frame's one-off work ahead of the first rocket tab: this scene
+   * has its own GL context, so every shader and Earth image starts over, and
+   * all at once that froze the switch for a fifth of a second. `pause` resolves
+   * when the page has a moment to spare; one thing is done in each.
+   */
+  async prewarm(pause) {
+    const { renderer, camera } = this;
+    const mask = camera.layers.mask;
+    // Shaders depend on where they draw to and which lights they see: the
+    // scene goes to the composer's target, the vehicle straight to the canvas.
+    renderer.setRenderTarget(this.composer.readBuffer);
+    const jobs = [compileShaders(renderer, this.scene, camera)];
+    renderer.setRenderTarget(null);
+    camera.layers.set(MODEL_LAYER);
+    jobs.push(compileShaders(renderer, this.stack, camera, this.scene));
+    camera.layers.mask = mask;
+    await Promise.all(jobs);
+
+    const textures = new Set();
+    this.scene.traverse((o) => {
+      for (const m of [o.material ?? []].flat()) {
+        for (const t of [...Object.values(m), ...Object.values(m.uniforms ?? {}).map((u) => u?.value)]) {
+          if (t?.isTexture && !t.isRenderTargetTexture && (t.image?.width || t.image?.length)) textures.add(t);
+        }
+      }
+    });
+    for (const t of textures) {
+      await pause();
+      renderer.initTexture(t);
+    }
+    await pause();
+    this.render(0);
   }
 
   render(dt) {
@@ -460,8 +539,10 @@ export class RocketScene {
       if (this.track?.length && this.tracer) {
         // Loop the tracer along the planned track, ~18 s per pass.
         const f = (this._t % 18) / 18;
-        const idx = Math.min(this.track.length - 1, Math.floor(f * this.track.length));
-        this.tracer.position.copy(this.track[idx]);
+        // Between points, not at them: a jump every third frame read as stutter.
+        const at = f * (this.track.length - 1);
+        const idx = Math.floor(at);
+        this.tracer.position.lerpVectors(this.track[idx], this.track[Math.min(idx + 1, this.track.length - 1)], at - idx);
         this.tracer.scale.setScalar(0.55 * (1 + Math.sin(this._t * 4) * 0.12));
       }
       this.flow?.userData.update(this._t);
@@ -477,15 +558,23 @@ export class RocketScene {
       this.backdrop.userData.tick(dt);
     }
 
-    this.sky.userData.material.uniforms.uTime.value = this._t;
-
+    this._zoom.update(dt);
+    this.controls.update(dt);
+    this.camera.updateMatrixWorld();
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
     for (const l of this._labels) {
-      const d = this.camera.position.distanceTo(l.getWorldPosition(new THREE.Vector3()));
+      const site = this.globe.localToWorld(l.userData.anchor.clone());
+      const d = this.camera.position.distanceTo(site);
       const s = THREE.MathUtils.clamp(d * 0.02, 0.25, 1.1);
       l.scale.set(s * (l.userData.aspect ?? 3), s, 1);
+      // Above the pin on screen, not over it; gone once the site turns past the
+      // horizon — labels ignore depth, and this one floated over the far side.
+      const height = site.dot(this.camera.position) / (EARTH_R * EARTH_R) - 1;
+      l.material.opacity = THREE.MathUtils.smoothstep(height, 0, 0.35);
+      l.visible = l.material.opacity > 0.01;
+      l.position.copy(this.globe.worldToLocal(site.addScaledVector(up, s * 1.15)));
     }
 
-    this.controls.update();
     this.composer.render();
     renderOverlay(this.renderer, this.scene, this.camera);
   }

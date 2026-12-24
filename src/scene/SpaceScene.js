@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
-  createSky, createEarth, createGlowSprite, createSpikeSprite, createLabel, renderOverlay,
-  MODEL_LAYER, setLayer, makeThickLine, updateThickLine, gradientColors, createComposer,
-  createSpaceEnvironment, frameObjects, createFlow, earthRotationAngle, OBLIQUITY_J2000,
-  attachPicking, disposeObject,
+  createEarth, createMoon, createGlowSprite, createSpikeSprite, createLabel, renderOverlay,
+  MODEL_LAYER, setLayer, makeThickLine, updateThickLine, glowIndices, gradientColors, createComposer,
+  frameObjects, createFlow, earthRotationAngle, OBLIQUITY_J2000,
+  sunDirectionEcliptic, attachPicking, attachSmoothZoom, zoomPath, fitLineWidths, disposeObject, compileShaders,
 } from './common.js';
-import { createJWST, createRoman, createEuclid, orientToSun, bodyAxes } from './models.js';
+import { createSky, loadMilkyWay, milkyWayAt } from './sky.js';
+import { createJWST, createRoman, createEuclid, orientToSun, CRAFT_SCALE } from './models.js';
 import { Track } from './track.js';
+import { CraftReflections, castShadows, aimSun } from './craftLight.js';
 import {
   createHubble, createChandra, createTESS, createFermi, orientBoresight,
 } from './orbitModels.js';
@@ -29,13 +31,17 @@ import {
  *   resolvable is hidden by it. (The old L2-only view drew Earth ~8.6x oversize
  *   at every zoom, which swallowed Hubble's and Fermi's orbits whole: they sit
  *   at 1.08 Earth radii. That conflict is why the two views were separate.)
- * - All seven telescopes are simplified models at one shared scale,
- *   CRAFT_SCALE (~6,000x life size), so they are true to each other.
+ * - All seven telescopes are models at one shared scale, CRAFT_SCALE (~6,000x
+ *   life size), so they are true to each other. Webb's is NASA's own
+ *   (webb.js); the rest are built here to published dimensions, with fittings
+ *   placed by eye from pictures (craftKit.js).
  *   From farther out a marker of fixed on-screen size carries each one.
+ * - The Moon follows Earth's rule: true size, held at MOON_MIN_PX.
  *
  * Every craft moves along its fetched ephemeris by the scene's clock — the wall
  * clock, or the time-lapse clock (simNow), read between samples by Track
- * (track.js); outside the fetched window a craft is hidden, never extrapolated.
+ * (track.js), never extrapolated: outside the fetched window a craft waits at
+ * its last known position, which the page dates, and a time-lapse hides it.
  */
 
 const KM_PER_UNIT = 1000;
@@ -43,23 +49,30 @@ const SCALE = 1 / KM_PER_UNIT;
 const EARTH_RADIUS_KM = 6371;
 const EARTH_R = EARTH_RADIUS_KM * SCALE;
 const MOON_MEAN_DISTANCE_KM = 384_400;
-/** Earth is never drawn smaller than this radius on screen, in CSS pixels. */
+/** Earth and the Moon are never drawn smaller than these radii on screen, in CSS pixels. */
 export const EARTH_MIN_PX = 10;
+export const MOON_MIN_PX = 3;
+/** Mean time for the Moon to circle Earth once against the stars. */
+const MOON_LAP_MS = 27.32 * 86400000;
 
 /**
  * `cold`: L2 telescopes, whose optics face away from the Sun; the close-up looks
  * at them from the cold side, as the old L2 view did. `sunlit`: Earth orbiters,
  * whose shaded side reads as a black cut-out.
+ * `reach`: half the diagonal of the model's box, in metres. It stands in until
+ * the model is built, so the first close-up is framed right. `view`: where an
+ * L2 craft's close-up is seen from, along its boresight, its cold side and
+ * across; Webb's is more face-on than the rest, for its mirror.
  */
 export const BODIES = {
-  jwst: { color: 0xffb347, dim: 0x5a3a12, build: createJWST, label: 'JWST', region: 'l2', spikes: true },
-  roman: { color: 0x4fd1c5, dim: 0x12403c, build: createRoman, label: 'Roman', region: 'l2' },
-  euclid: { color: 0x6ea8ff, dim: 0x162a4a, build: createEuclid, label: 'Euclid', region: 'l2' },
-  hubble: { color: 0xf9a8d4, dim: 0x4a1d36, build: createHubble, label: 'Hubble', region: 'earth', spikes: true },
-  chandra: { color: 0xa3e635, dim: 0x24380b, build: createChandra, label: 'Chandra', region: 'earth' },
-  tess: { color: 0xfde047, dim: 0x3f3810, build: createTESS, label: 'TESS', region: 'earth' },
+  jwst: { color: 0xffb347, dim: 0x5a3a12, build: createJWST, label: 'JWST', region: 'l2', reach: 14, view: [0.76, 0.42, 0.5], spikes: true, detailed: true },
+  roman: { color: 0x4fd1c5, dim: 0x12403c, build: createRoman, label: 'Roman', region: 'l2', reach: 8.05 },
+  euclid: { color: 0x6ea8ff, dim: 0x162a4a, build: createEuclid, label: 'Euclid', region: 'l2', reach: 3.52 },
+  hubble: { color: 0xf9a8d4, dim: 0x4a1d36, build: createHubble, label: 'Hubble', region: 'earth', reach: 11.2, spikes: true },
+  chandra: { color: 0xa3e635, dim: 0x24380b, build: createChandra, label: 'Chandra', region: 'earth', reach: 12.9 },
+  tess: { color: 0xfde047, dim: 0x3f3810, build: createTESS, label: 'TESS', region: 'earth', reach: 2.2 },
   // Fermi's survey mode keeps the LAT pointed away from Earth.
-  fermi: { color: 0xc084fc, dim: 0x2e1a4a, build: createFermi, label: 'Fermi', region: 'earth', zenith: true },
+  fermi: { color: 0xc084fc, dim: 0x2e1a4a, build: createFermi, label: 'Fermi', region: 'earth', reach: 7.8, zenith: true },
 };
 
 const L2_COLOR = 0xa78bfa;
@@ -70,10 +83,30 @@ const REDUCED_MOTION = typeof matchMedia === 'function'
 
 const v = (p) => new THREE.Vector3(p.x * SCALE, p.y * SCALE, p.z * SCALE);
 
+/** How far from a line `points` look when seen along `dir`: 0 edge-on, 1 as wide as long. */
+function openness(points, dir) {
+  const right = new THREE.Vector3(0, 0, 1).cross(dir).normalize();
+  const up = dir.clone().cross(right);
+  let [mx, my, xx, yy, xy] = [0, 0, 0, 0, 0];
+  for (const p of points) {
+    const x = p.dot(right), y = p.dot(up);
+    mx += x; my += y; xx += x * x; yy += y * y; xy += x * y;
+  }
+  const n = points.length;
+  xx = xx / n - (mx / n) ** 2; yy = yy / n - (my / n) ** 2; xy = xy / n - (mx * my) / (n * n);
+  const mid = (xx + yy) / 2;
+  const spread = Math.hypot((xx - yy) / 2, xy);
+  return Math.sqrt(Math.max(0, mid - spread) / Math.max(mid + spread, 1e-12));
+}
+
+/** Tags are never smaller than this many CSS pixels: on a phone's banner they were 6 px high. */
+const TAG_MIN_PX = { focus: 20, craft: 16, l2: 16, earth: 15, moon: 15, ring: 14 };
+
 export class SpaceScene {
   constructor(canvas) {
     this.canvas = canvas;
     this.focus = 'jwst';
+    this.markers = {};
     this._t = 0;
     /** Called with a telescope key when one is clicked in the view. */
     this.onPick = null;
@@ -133,7 +166,9 @@ export class SpaceScene {
       this._idleTimer = setTimeout(() => { this.controls.autoRotate = !REDUCED_MOTION; }, 6000);
     };
     canvas.addEventListener('pointerdown', nudge);
-    canvas.addEventListener('wheel', nudge, { passive: true });
+    this._zoom = attachSmoothZoom(canvas, this.controls, this.camera, nudge);
+    /** Page furniture over the canvas, as viewport rects; tags keep clear of it. */
+    this.covered = [];
 
     // Click a telescope to select it. A craft behind Earth can't be clicked.
     attachPicking(canvas, this.camera, () => Object.values(this.markers)
@@ -142,23 +177,36 @@ export class SpaceScene {
     (key) => this.onPick?.(key),
     { onHover: (key) => { this._hovered = key; } });
 
-    this.scene.environment = createSpaceEnvironment(this.renderer);
-    this.scene.environmentIntensity = 0.55;
+    // What foil and mirrors reflect, re-baked for whichever craft is closest
+    // (_lightModels). Only the models are reflective.
+    this.reflections = new CraftReflections(this.renderer);
+    // A missing file is already reported by the sky itself.
+    loadMilkyWay().then((map) => { this.reflections.milkyWay = map; }, () => {});
+    // A phone may take the GL context back while the tab is in the background.
+    // three re-uploads everything it has a source for, but reflections were
+    // drawn on the GPU and come back empty: Webb returned as a black cut-out.
+    canvas.addEventListener('webglcontextrestored', () => {
+      this.reflections.reset();
+      this._shadowOf = null;
+      this._reflection = null;
+      this._bakeReflections?.();
+    });
 
     const ambient = new THREE.AmbientLight(0xffffff, 0.16);
     ambient.layers.enable(MODEL_LAYER);
     this.scene.add(ambient);
-    this.sunLight = new THREE.DirectionalLight(0xfff4e0, 2.4);
+    this.sunLight = new THREE.DirectionalLight(0xfff4e0, 3);
     this.sunLight.layers.enable(MODEL_LAYER);
+    castShadows(this.renderer, this.sunLight);
     this.scene.add(this.sunLight, this.sunLight.target);
     // A faint light that follows the camera, models only. Webb's mirror and
     // Roman's barrel face away from the Sun by design, and lit by starlight
     // alone they read as black cut-outs when you orbit round to them.
-    this.viewLight = new THREE.DirectionalLight(0xdfe6ff, 0.95);
+    this.viewLight = new THREE.DirectionalLight(0xdfe6ff, 0.6);
     this.viewLight.layers.set(MODEL_LAYER);
     this.scene.add(this.viewLight, this.viewLight.target);
 
-    // Stars and Milky Way, oriented to the real galactic plane in this frame.
+    // The real stars and Milky Way, already in this frame (sky.js).
     // Centred on the camera and scaled past the farthest content every frame
     // (see _fitDepth): from the far end of the zoom range a sky fixed at the
     // origin would be in front of Earth, and closer in it showed parallax.
@@ -203,9 +251,12 @@ export class SpaceScene {
     this.scene.add(this.sun);
     this._sunDir = new THREE.Vector3(1, 0, 0);
     this._sunVec = new THREE.Vector3(1, 0, 0);
+    this._fromEarth = new THREE.Vector3();
 
     this.dynamic = new THREE.Group(); // everything rebuilt on data refresh
     this.scene.add(this.dynamic);
+    /** Craft models by key, kept across refreshes: new data moves a craft, it doesn't change it. */
+    this._models = {};
 
     // Only genuinely hot things glow: at the old L2 view's 0.28 the sunlit
     // globe bloomed into a white blob once it was a few pixels across, and
@@ -216,7 +267,6 @@ export class SpaceScene {
 
     this._lineMaterials = [];
     this._labels = [];
-    this.markers = {};
     this._onResize = () => this.resize();
     window.addEventListener('resize', this._onResize);
     this.resize();
@@ -228,6 +278,8 @@ export class SpaceScene {
   setData(data) {
     this.data = data;
     // Release what the last snapshot built; clear() alone only detaches it.
+    // The models stay (_models), so take them out of the way first.
+    for (const m of Object.values(this.markers)) m.craft.clear();
     for (const o of this.dynamic.children) disposeObject(o);
     this.dynamic.clear();
     this._lineMaterials.length = 0;
@@ -245,16 +297,11 @@ export class SpaceScene {
     this._l2Ratio = data.l2?.distance && sunNow.distance ? data.l2.distance / sunNow.distance : null;
     this._sunVec.copy(this._sunFallback);
     this._sunDir.copy(this._sunVec).normalize();
-    this.sunLight.position.copy(this._sunDir).multiplyScalar(1000);
     this.earth.userData.setSunDir(this._sunDir);
-    // Reflections should carry the Sun where it really is.
-    this.scene.environment?.dispose();
-    this.scene.environment = createSpaceEnvironment(this.renderer, { keyDir: this._sunDir, keyStrength: 1.6 });
 
-    // First data: choose the viewing direction from the geometry. From the
-    // sunward side, 40° off the Sun–Earth line and 24° above the ecliptic,
-    // Earth shows its lit face, L2 sits beyond it, and the halos open into
-    // loops instead of collapsing edge-on. Later refreshes keep the user's angle.
+    // First data: start from the sunward side, 40° off the Sun–Earth line, so
+    // Earth shows its lit face with L2 beyond it. Later refreshes keep the
+    // user's angle.
     if (!this._placed) {
       this._placed = true;
       const dist = this.camera.position.distanceTo(this.controls.target);
@@ -264,8 +311,7 @@ export class SpaceScene {
 
     // --- Distance rings on the ecliptic -------------------------------------
     // Scale cues: TESS's apogee nearly reaches the Moon, and L2 is four times
-    // farther than the Moon. Rings, not a Moon — the snapshot carries no lunar
-    // ephemeris, and a Moon at an invented position would be fabricated.
+    // farther than the Moon.
     const ring = (km, text) => {
       const r = km * SCALE;
       const pts = [];
@@ -286,9 +332,14 @@ export class SpaceScene {
       tag.userData.tier = 'ring';
       this.dynamic.add(tag);
       this._labels.push(tag);
+      return { line, tag };
     };
-    ring(MOON_MEAN_DISTANCE_KM, "Moon's distance · 384,400 km");
+    // Stands in for the Moon whenever its position isn't known: a Moon at an
+    // invented place would be fabricated (invariant 5).
+    this.moonRing = ring(MOON_MEAN_DISTANCE_KM, "Moon's distance · 384,400 km");
+    this.moonRing.tag.userData.marker = { shown: true };
     ring(1_000_000, '1 million km');
+    this.moon = data.moon?.arc?.length > 3 ? this._addMoon(data.moon) : null;
 
     // From far out Earth is a ten-pixel dot among a cluster of tags; name it.
     const earthTag = createLabel('Earth', { color: '#9fc3ff', size: 34 });
@@ -348,6 +399,34 @@ export class SpaceScene {
     this.update(true);
     this.applyFocus(this.focus);
     this.resize(); // refresh LineMaterial resolutions for the new lines
+    this._buildModels();
+  }
+
+  /** The Moon on its JPL ephemeris, at true size, and the lap of its path around now. */
+  _addMoon(data) {
+    const radius = (data.radiusKm ?? 1737.4) * SCALE;
+    const mesh = createMoon(radius, { maxAniso: this.renderer.capabilities.getMaxAnisotropy() });
+    // As for Earth: models are drawn last with depth cleared, so the Moon needs
+    // a depth-only copy among them, or a craft behind it shows through.
+    const occluder = new THREE.Mesh(mesh.geometry, new THREE.MeshBasicMaterial({ colorWrite: false }));
+    occluder.renderOrder = -1;
+    occluder.layers.set(MODEL_LAYER);
+    mesh.add(occluder);
+    const path = makeThickLine([new THREE.Vector3(), new THREE.Vector3(1e-6, 0, 0)], {
+      color: 0xa9b3cf, width: 1.2, opacity: 0.4, dashed: true,
+    });
+    this._lineMaterials.push(path.userData.material);
+    const tag = createLabel('Moon', { color: '#cfd6e6', size: 34 });
+    tag.userData.anchor = mesh.position;
+    tag.userData.tier = 'moon';
+    this.dynamic.add(mesh, path, tag);
+    this._labels.push(tag);
+    const moon = {
+      mesh, path, tag, radius, track: new Track(data.arc, null, SCALE),
+      pos: new THREE.Vector3(), px: 0, shown: false, occluded: false, drawnAt: -Infinity,
+    };
+    tag.userData.marker = moon;
+    return moon;
   }
 
   _addBody(key, body, spec) {
@@ -363,7 +442,9 @@ export class SpaceScene {
     // the corners swam as the samples slid along with the clock.
     const o = body.orbit;
     const ecc = o?.apogeeKm && o?.perigeeKm ? (o.apogeeKm - o.perigeeKm) / (o.apogeeKm + o.perigeeKm) : 0;
-    const samples = l2 ? 320 : Math.round(220 * (1 + 5 * ecc));
+    // An L2 arc is months of tight loops, seen from inside one in a close-up:
+    // at 320 samples its far side was a visible polygon.
+    const samples = l2 ? 1400 : Math.round(260 * (1 + 5 * ecc));
     // Farthest the orbit reaches, for fading its trail once the whole loop is
     // a few pixels around Earth (render).
     const reach = (o?.apogeeKm ?? 0) * SCALE || Math.max(...track.p.map((q) => q.length()));
@@ -371,10 +452,10 @@ export class SpaceScene {
     // Path behind the craft: solid, brightest at the craft. Path ahead: faint
     // and dashed. The eye goes to where the craft is now.
     const seed = [new THREE.Vector3(), new THREE.Vector3(1e-6, 0, 0)];
-    const trail = makeThickLine(seed, { colors: [0, 0, 0, 1, 1, 1], width: l2 ? 3.2 : 3, additive: true });
+    const trail = makeThickLine(seed, { colors: [0, 0, 0, 1, 1, 1], width: l2 ? 4 : 3.8, additive: true });
     // A wide, faint underlay gives the trail a glow of its own that holds up
     // even where bloom is subtle.
-    const glow = makeThickLine(seed, { colors: [0, 0, 0, 1, 1, 1], width: l2 ? 11 : 10, opacity: 0.16, additive: true });
+    const glow = makeThickLine(seed, { colors: [0, 0, 0, 1, 1, 1], width: l2 ? 30 : 24, opacity: 0.3, soft: true });
     const ahead = makeThickLine(seed, { color: spec.color, width: l2 ? 1.8 : 1.6, opacity: 0.45, dashed: true });
     for (const l of [trail, glow, ahead]) {
       group.add(l);
@@ -396,10 +477,10 @@ export class SpaceScene {
       this._lineMaterials.push(drop.userData.material);
     }
 
-    // Every builder applies the one shared scale (models.js CRAFT_SCALE).
-    const craft = setLayer(spec.build(), MODEL_LAYER);
+    // Placed and turned by update(); the model joins it when built (_buildModels).
+    const craft = new THREE.Group();
     group.add(craft);
-    const clearance = new THREE.Box3().setFromObject(craft).getBoundingSphere(new THREE.Sphere()).radius;
+    const clearance = spec.reach * CRAFT_SCALE;
 
     // Sized to a fraction of the viewing distance each frame (see render), so
     // it is the same size on screen from low orbit or from beyond L2.
@@ -418,13 +499,142 @@ export class SpaceScene {
     this.markers[key] = {
       key, spec, group, track, periodMs, samples, reach, l2, craft, marker, tag, trail, glow, ahead, flow, drop,
       focusK: 1,
-      clearance, pos: new THREE.Vector3(), moved: new THREE.Vector3(),
+      clearance, box: null, pos: new THREE.Vector3(), moved: new THREE.Vector3(),
       // An L2 craft's own snapshot position, for a clock outside its arc (update).
       snapshot: l2 && body.position ? v(body.position) : null,
       snapshotT: Date.parse(body.position?.t ?? ''),
-      live: false, shown: false, occluded: false, drawnAt: -Infinity,
+      live: false, heldAt: null, shown: false, occluded: false, drawnAt: -Infinity,
     };
     tag.userData.marker = this.markers[key];
+    if (this._models[key]) this._mount(this.markers[key], this._models[key]);
+  }
+
+  /** Put a finished model on its craft, and measure it. */
+  _mount(m, model) {
+    m.craft.clear();
+    // Measured on its own, unturned, so the box is along the body's axes.
+    m.box = model.userData.box ??= new THREE.Box3().setFromObject(model);
+    m.clearance = m.box.getBoundingSphere(new THREE.Sphere()).radius;
+    m.tag.userData.clearance = m.clearance;
+    m.craft.add(model);
+    this._shadowOf = null;
+  }
+
+  /**
+   * Build the models one at a time: the selected one at once, the rest while
+   * nothing is moving. Each holds the page for some 50 ms, and all together at
+   * load they froze it.
+   */
+  async _buildModels() {
+    if (this._building) return;
+    this._building = true;
+    // With a limit: a machine too slow for its own frames is never idle, and no
+    // model but the first was ever built.
+    const idle = window.requestIdleCallback ?? ((fn) => setTimeout(fn, 60));
+    const next = () => (this.markers[this.focus] && !this._models[this.focus] ? this.focus
+      : Object.keys(this.markers).find((key) => !this._models[key]));
+    for (let key = next(); key; key = next()) {
+      if (key !== this.focus) {
+        // Picking a craft cuts the wait short (applyFocus): its model comes next.
+        await new Promise((done) => { this._pickedModel = done; idle(done, { timeout: 500 }); });
+        if (key !== next()) continue;
+        // Never mid-flight.
+        if (this._fly) { await new Promise((done) => { this._pickedModel = done; setTimeout(done, 100); }); continue; }
+      }
+      const spec = BODIES[key];
+      const model = setLayer(spec.build(), MODEL_LAYER);
+      this._models[key] = model;
+      // Compile before it is on screen, or its first frame stalls the page.
+      await this._compileModel(model);
+      const m = this.markers[key];
+      // Webb's own may have arrived while this stand-in was compiling.
+      if (m && this._models[key] === model) this._mount(m, model);
+      if (spec.detailed) this._loadDetail(key);
+    }
+    this._building = false;
+  }
+
+  /**
+   * Swap the stand-in for the detailed model once it has downloaded. In its own
+   * chunk, with its decoder: nothing on the page waits for it.
+   */
+  async _loadDetail(key) {
+    let webb;
+    let model;
+    let milkyWay;
+    try {
+      webb = await import('./webb.js');
+      // Without the sky its mirror has less to show; that is no reason to lose it.
+      [model, milkyWay] = await Promise.all([webb.loadWebb(), loadMilkyWay().catch(() => null)]);
+    } catch (err) {
+      console.warn(`Detailed Webb model failed to load, keeping the simple one: ${err?.message ?? 'network error'}`);
+      return;
+    }
+    const bake = () => {
+      const q = this.markers[key]?.craft.quaternion;
+      if (!q) return;
+      // Its attitude follows the Sun, a degree a day: rebake only once the
+      // reflection would be visibly out of place.
+      if (this._reflection && this._reflection.q.angleTo(q) < 0.035) return;
+      const target = webb.bakeColdSky(this.renderer, milkyWay, q);
+      this._reflection?.target.dispose();
+      this._reflection = { q: q.clone(), target };
+      for (const mat of model.userData.cold) {
+        mat.envMap = target.texture;
+        mat.needsUpdate = true;
+      }
+    };
+    setLayer(model, MODEL_LAYER);
+    model.traverse((o) => { o.castShadow = o.receiveShadow = Boolean(o.isMesh); });
+    bake();
+    // Compile before it is on screen: swapped in cold, its shaders froze the
+    // page for a third of a second in the middle of the opening flight.
+    await this._compileModel(model);
+    const standIn = this._models[key];
+    this._models[key] = model;
+    if (this.markers[key]) this._mount(this.markers[key], model);
+    if (standIn) disposeObject(standIn);
+    this._bakeReflections = bake;
+  }
+
+  /** Shaders for a model about to join the overlay pass, as that pass will use them. */
+  async _compileModel(model) {
+    const mask = this.camera.layers.mask;
+    this.camera.layers.set(MODEL_LAYER); // so the same lights are counted
+    const ready = compileShaders(this.renderer, model, this.camera, this.scene);
+    this.camera.layers.mask = mask;
+    await ready;
+  }
+
+  /**
+   * Sunlight, shadows and reflections for the craft closest to the camera for
+   * its size — the only one near enough for any of them to show. Returns it.
+   */
+  _lightModels() {
+    let near = null;
+    let nearest = Infinity;
+    for (const m of Object.values(this.markers)) {
+      if (!m.shown) continue;
+      const d = this.camera.position.distanceTo(m.pos) / m.clearance;
+      if (d < nearest) { nearest = d; near = m; }
+    }
+    if (!near) return null;
+    // From ~100 radii off a model is a few pixels: any reflection will do.
+    if (nearest < 100 || !this.scene.environment) {
+      this.scene.environment = this.reflections.at(
+        this._fromEarth.copy(near.pos).divideScalar(EARTH_R), this._sunDir, near.key, performance.now(),
+      );
+    }
+    aimSun(this.sunLight, near.pos, this._sunDir, near.clearance);
+    // The shadow map holds one craft in its own frame (renderOverlay's origin),
+    // so it stays good until the craft turns.
+    const s = this._shadowOf;
+    const q = near.craft.quaternion;
+    if (!s || s.key !== near.key || s.q.angleTo(q) > 1e-3 || s.sun.angleTo(this._sunDir) > 1e-3) {
+      this._shadowOf = { key: near.key, q: q.clone(), sun: this._sunDir.clone() };
+      this._shadowDue = true;
+    }
+    return near;
   }
 
   /* ---------------------------- clock ---------------------------- */
@@ -486,6 +696,16 @@ export class SpaceScene {
     return out;
   }
 
+  /**
+   * When the selected Earth orbiter is held off the clock (update), the moment
+   * it is held at, which is the one the page names. The Sun, the Moon and the
+   * ground below belong to it too: Hubble in December was drawn over the day
+   * side of September. Null otherwise.
+   */
+  _heldMoment() {
+    return (this.rate === 1 ? this.markers[this.focus]?.heldAt : null) ?? null;
+  }
+
   /** Move every craft to the clock's moment, and redraw paths when due. */
   update(force = false) {
     // Loop the time-lapse: past the end of the look-ahead, restart from now.
@@ -495,14 +715,19 @@ export class SpaceScene {
     }
     const now = this.simNow();
     const lapse = this.rate !== 1;
+    const held = this._heldMoment();
 
     if (this.data) {
+      // `_sunVec` places L2 and always goes with the L2 craft; `_sunDir` is the
+      // light. They part only while an Earth orbiter is held at its own moment.
       const sun = this._sunAt(now, this._sunTmp ??= new THREE.Vector3());
-      const dir = sun.clone().normalize();
+      this._sunVec.copy(sun);
+      // A snapshot that old has no Sun for it either, but where the Sun was on a
+      // given date is arithmetic, not a guess.
+      if (held != null && !this._sunTrack?.at(held, sun)) sunDirectionEcliptic(new Date(held), sun);
+      const dir = sun.normalize();
       if (force || !dir.equals(this._sunDir)) {
-        this._sunVec.copy(sun);
         this._sunDir.copy(dir);
-        this.sunLight.position.copy(dir).multiplyScalar(1000);
         this.earth.userData.setSunDir(dir);
       }
       if (this.l2) {
@@ -511,10 +736,12 @@ export class SpaceScene {
         this.l2.tag.userData.anchor.copy(this.l2.pos);
         // The axis only shifts as the Sun does: once a minute live, every
         // frame in a time-lapse, when a minute is days.
+        // It runs to the Sun of L2's own moment, so it goes while another is shown.
+        this.axis.visible = held == null;
         if (force || lapse || Math.abs(now - (this._axisAt ?? 0)) > 60000) {
           this._axisAt = now;
           updateThickLine(this.axis, [
-            this._sunDir.clone().multiplyScalar(600), this.l2.pos.clone().multiplyScalar(1.45),
+            this._sunVec.clone().setLength(600), this.l2.pos.clone().multiplyScalar(1.45),
           ]);
           // One dash every 100,000 km, the old L2 view's pitch.
           this._dash(this.axis, { pitch: 100 });
@@ -528,6 +755,7 @@ export class SpaceScene {
     // L2" tile measure a craft in December against an L2 from September — the
     // committed seed's Sun stops months before its JWST arc does.
     const sunLive = this._sunCovers(now);
+    this._moveMoon(held ?? now, held == null ? sunLive : this._sunCovers(held));
     for (const m of Object.values(this.markers)) {
       const was = m.pos.clone();
       const wasLive = m.live;
@@ -537,11 +765,20 @@ export class SpaceScene {
       // An L2 craft off the clock (the committed seed, or any stale snapshot)
       // stays where its snapshot put it, as the old L2-only view always drew
       // it — at ~1 km/s against 1.5 million km still a fair picture — and its
-      // tiles keep the snapshot's own figures. Earth orbiters lap in hours and
-      // are hidden instead. Not in a time-lapse, where a craft standing still
-      // among moving ones would mislead.
-      if (!m.live && m.snapshot && this.rate === 1) {
-        m.pos.copy(m.snapshot);
+      // tiles keep the snapshot's own figures. An Earth orbiter waits at the
+      // last place its ephemeris gives, and the page dates it (`heldAt`): when
+      // it was hidden instead, a snapshot that had run out took the close-up of
+      // every Earth orbiter with it. Not in a time-lapse, where a craft
+      // standing still among moving ones would mislead.
+      m.heldAt = null;
+      if (!m.live && this.rate === 1) {
+        if (m.snapshot) {
+          m.pos.copy(m.snapshot);
+        } else {
+          // safeEnd: a sample's own position, with a speed that can be trusted.
+          m.heldAt = now < m.track.start ? m.track.start : m.track.safeEnd;
+          m.track.at(m.heldAt, m.pos);
+        }
         m.shown = true;
       }
       m.group.visible = m.shown;
@@ -567,14 +804,36 @@ export class SpaceScene {
 
       // The followed craft's path is redrawn every frame so the trail stays
       // attached to the model in a close-up; others once a second (a minute at
-      // L2, where a minute is ~60 km) — or every frame in a time-lapse.
-      const due = force || lapse || m.key === this.focus
-        || Math.abs(now - m.drawnAt) > (m.l2 ? 60000 : 1000);
+      // L2, where a minute is ~60 km) — or every frame in a time-lapse. At L2
+      // even the followed one only needs it once a second: it moves a km or so
+      // in that time, far inside its own model.
+      const due = force || lapse || (m.key === this.focus && !m.l2)
+        || Math.abs(now - m.drawnAt) > (m.l2 && m.key !== this.focus ? 60000 : 1000);
       if (!due) continue;
       m.drawnAt = now;
       // Off the clock, split the path at the snapshot's own moment instead.
       const { start, end } = m.track;
-      this._drawPath(m, m.live ? now : Math.min(Math.max(m.snapshotT || end, start), end));
+      this._drawPath(m, m.live ? now : m.heldAt ?? Math.min(Math.max(m.snapshotT || end, start), end));
+    }
+  }
+
+  /**
+   * Shown only while both its own ephemeris and the Sun's reach the clock: with
+   * a Sun from another month its phase would be wrong even in the right place.
+   */
+  _moveMoon(now, sunLive) {
+    const m = this.moon;
+    const shown = !!m && sunLive && m.track.at(now, m.pos);
+    if (this.moonRing) this.moonRing.line.visible = this.moonRing.tag.userData.marker.shown = !shown;
+    if (!m) return;
+    m.shown = m.mesh.visible = m.path.visible = shown;
+    if (!shown) return;
+    m.mesh.userData.place(m.pos, this._sunDir);
+    // The path is the same curve all day; only its open end moves.
+    if (Math.abs(now - m.drawnAt) > 6 * 3600000) {
+      m.drawnAt = now;
+      updateThickLine(m.path, m.track.span(now - MOON_LAP_MS / 2, now + MOON_LAP_MS / 2, 220));
+      this._dash(m.path, { count: 64 });
     }
   }
 
@@ -587,14 +846,19 @@ export class SpaceScene {
       behind = m.track.span(m.track.start, now, nB);
       front = m.track.span(now, m.track.end, Math.max(8, m.samples - nB));
     } else {
-      behind = m.track.span(now - m.periodMs * 0.55, now, Math.round(m.samples * 0.55));
+      // Held at the end of its ephemeris there is no path ahead to draw, so
+      // the whole last lap goes behind.
+      const back = m.heldAt == null ? 0.55 : 1;
+      behind = m.track.span(now - m.periodMs * back, now, Math.round(m.samples * back));
       front = m.track.span(now, now + m.periodMs * 0.45, Math.round(m.samples * 0.45));
     }
     behind.push(m.pos.clone());
     front.unshift(m.pos.clone());
     if (behind.length > 2) {
       updateThickLine(m.trail, behind, gradientColors(behind, m.spec.dim, m.spec.color));
-      updateThickLine(m.glow, behind, gradientColors(behind, 0x000000, m.spec.color));
+      const colors = gradientColors(behind, 0x000000, m.spec.color);
+      const pick = glowIndices(behind.length);
+      updateThickLine(m.glow, pick.map((i) => behind[i]), pick.flatMap((i) => [colors[3 * i], colors[3 * i + 1], colors[3 * i + 2]]));
       m.flow?.userData.setPath(behind);
     }
     // The flow sparks ride the trail; hidden with it, or they hang on the old
@@ -635,11 +899,21 @@ export class SpaceScene {
     line.material.gapSize = pitch * 0.4;
   }
 
-  /** Where `key` is at the clock's moment, in km from Earth's centre; null outside its window. */
+  /**
+   * Where `key` is drawn, in km from Earth's centre: at the clock's moment, or
+   * at `heldAt(key)` when its ephemeris stops short of that. Null when neither.
+   */
   positionKm(key) {
     const m = this.markers[key];
-    if (!m?.live) return null;
+    if (!m?.live && m?.heldAt == null) return null;
     return m.pos.clone().multiplyScalar(KM_PER_UNIT);
+  }
+
+  /** The moment (ms) of the position `key` is held at, off the clock; null while it is live or hidden. */
+  heldAt(key) {
+    const m = this.markers[key];
+    if (!m?.shown || m.live) return null;
+    return m.heldAt ?? (m.snapshotT || null);
   }
 
   /** L2 at the clock's moment, km. */
@@ -650,10 +924,10 @@ export class SpaceScene {
   /** Speed in km/s at the clock's moment, by central difference on the track. */
   speedKms(key) {
     const m = this.markers[key];
-    if (!m?.live) return null;
+    if (!m?.live && m?.heldAt == null) return null;
     const a = new THREE.Vector3();
     const b = new THREE.Vector3();
-    const now = this.simNow();
+    const now = m.heldAt ?? this.simNow();
     if (!m.track.at(now - 5000, a) || !m.track.at(now + 5000, b)) return null;
     return a.distanceTo(b) * KM_PER_UNIT / 10;
   }
@@ -675,7 +949,14 @@ export class SpaceScene {
       if (m.flow) m.flow.userData.material.uniforms.uOpacity.value = active ? 1 : 0.2;
     }
 
+    if (this.markers[which] && !this._models[which]) this._pickedModel?.();
+    // The Sun, and with it each craft's attitude, may belong to another moment
+    // now (_heldMoment), and the viewing angle below depends on both.
+    this.update();
+    this._orientEarth();
+
     const single = which !== 'all' && this.markers[which]?.shown ? this.markers[which] : null;
+    const paths = single ? null : this._pathPoints();
     // Close enough to fill the view with the model, never inside it.
     this.controls.minDistance = single ? single.clearance * 1.25 : 0.03;
     const el = this.canvas.parentElement ?? this.canvas;
@@ -685,59 +966,146 @@ export class SpaceScene {
       : [this.earth, this.l2?.group, ...Object.values(this.markers).filter((m) => m.shown).map((m) => m.trail)];
     const fit = frameObjects(this.camera, this.controls, subjects, {
       // A close-up leaves room around the model for its tag and some sky.
-      padding: single ? 1.6 : 1.1,
+      // On a phone the view is a low banner with the buttons over its top edge.
+      padding: single ? (wide ? 1.3 : 1.6) : 1.1,
+      radius: single?.clearance,
       // On desktop the left ~30% of the canvas sits under the reading panel.
       xBias: wide ? 0.15 : 0,
       aspectW: el.clientWidth,
       aspectH: el.clientHeight,
       center: single ? single.pos : null,
     });
-    const dir = keepView ? null : single ? this._closeUpDir(single) : this._overviewDir();
+    const dir = keepView ? null : single ? this._closeUpDir(single) : this._overviewDir(paths);
+    if (fit && !single) {
+      const view = dir ?? this.camera.position.clone().sub(this.controls.target).normalize();
+      Object.assign(fit, this._fitPaths(paths, view, wide));
+    }
     if (fit) {
       this._flyTo(single ? null : fit.center, fit.distance, {
-        toDir: dir, speed: this._intro ? 0.3 : 1.2,
+        toDir: dir,
       });
     }
     this._fitKey = `${el.clientWidth}x${el.clientHeight}`;
   }
 
+  /** Points along every path on screen, one list per craft, with Earth and L2. */
+  _pathPoints() {
+    const lists = Object.values(this.markers).filter((m) => m.shown).map((m) => {
+      const at = m.heldAt ?? this.simNow();
+      const from = m.l2 ? m.track.start : at - m.periodMs * (m.heldAt == null ? 0.55 : 1);
+      const to = m.l2 ? m.track.end : at + m.periodMs * 0.45;
+      return { l2: m.l2, points: m.track.span(from, to, 160) };
+    });
+    return [{ points: [new THREE.Vector3(), ...(this.l2 ? [this.l2.pos.clone()] : [])] }, ...lists];
+  }
+
   /**
-   * The whole-system view direction: from the sunward side, 40° off the
-   * Sun–Earth line and 24° above the ecliptic. Earth shows its lit face, L2
-   * sits beyond it, and the halos open into loops instead of collapsing
-   * edge-on.
+   * The whole-system view direction, always from the sunward side so Earth
+   * shows its lit face with L2 beyond it. Within that, the angle that opens the
+   * L2 orbits widest: their shape against the Sun line changes through the year,
+   * and one fixed angle caught them edge-on, folded into hairpins.
    */
-  _overviewDir() {
-    const sunDir = this._sunDir.clone();
-    const side = new THREE.Vector3(0, 0, 1).cross(sunDir).normalize();
-    const dir = sunDir.multiplyScalar(Math.cos(40 * Math.PI / 180))
-      .add(side.multiplyScalar(Math.sin(40 * Math.PI / 180)))
-      .setZ(0).normalize();
-    return dir.multiplyScalar(Math.cos(24 * Math.PI / 180)).setZ(Math.sin(24 * Math.PI / 180));
+  _overviewDir(paths = []) {
+    const sun = Math.atan2(this._sunDir.y, this._sunDir.x);
+    const loops = paths.filter((p) => p.l2 && p.points.length > 2);
+    let best = null;
+    for (const off of [40, 30, 50, 60, -30, -40, -50, -60]) {
+      for (const lift of [22, 30, 38]) {
+        const az = sun + off * Math.PI / 180;
+        const el = lift * Math.PI / 180;
+        const dir = new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(az) * Math.cos(el), Math.sin(el));
+        let score = 0;
+        for (const { points } of loops) score += openness(points, dir);
+        if (!best || score > best.score + 1e-6) best = { score, dir };
+      }
+    }
+    return best.dir;
+  }
+
+  /**
+   * The pivot and distance at which every path just fits, seen from `dir`.
+   * Fitted to the paths themselves: the bounding sphere of their boxes left
+   * them in the middle third of the screen.
+   */
+  _fitPaths(paths, dir, wide) {
+    const right = new THREE.Vector3(0, 0, 1).cross(dir).normalize();
+    const up = dir.clone().cross(right);
+    // Room for a tag beyond the outermost point. On desktop the pivot sits
+    // right of centre, which leaves 0.35 of the width either side of it.
+    const tanV = Math.tan(this.camera.fov * Math.PI / 360) * (wide ? 0.76 : 0.74);
+    const tanH = Math.tan(this.camera.fov * Math.PI / 360) * this.camera.aspect * (wide ? 0.7 * 0.9 : 0.84);
+    let [l, r, b, t, near, far] = [-Infinity, -Infinity, -Infinity, -Infinity, -Infinity, Infinity];
+    for (const { points } of paths) {
+      for (const p of points) {
+        const x = p.dot(right), y = p.dot(up), z = p.dot(dir);
+        r = Math.max(r, x + tanH * z); l = Math.max(l, -x + tanH * z);
+        t = Math.max(t, y + tanV * z); b = Math.max(b, -y + tanV * z);
+        near = Math.max(near, z); far = Math.min(far, z);
+      }
+    }
+    const depth = (near + far) / 2; // pivot in the middle of it all, front to back
+    return {
+      distance: Math.max((r + l) / (2 * tanH), (t + b) / (2 * tanV)) - depth,
+      center: right.multiplyScalar((r - l) / 2).addScaledVector(up, (t - b) / 2).addScaledVector(dir, depth),
+    };
   }
 
   /**
    * L2 telescopes: a three-quarter view from in front of the boresight, above
-   * the cold side — the gold mirror on Webb, the open aperture on Roman.
+   * the cold side — the gold mirror on Webb, the open aperture on Roman, with
+   * whichever side has more of the Milky Way behind it.
+   *
    * Earth orbiters: from the sunlit side (from the shaded side Hubble's foil
-   * read as a black cut-out), lifted off the Earth side so in low orbit the
-   * planet fills the background below the craft. In body axes, so both follow
-   * the real attitude.
+   * read as a black cut-out), into the open end, with the solar arrays showing
+   * their faces. In low orbit also from above, so the planet fills the
+   * background, by day if there is a choice. The Sun and Earth can be any way
+   * round, so this scores directions instead of assuming one: a fixed rule
+   * caught Hubble's arrays edge-on against empty sky.
    */
   _closeUpDir(m) {
+    const { clamp, smoothstep } = THREE.MathUtils;
+    const [x, y, z] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+      .map((a) => new THREE.Vector3(...a).applyQuaternion(m.craft.quaternion));
+    const behind = (dir) => milkyWayAt(dir.clone().negate());
     if (m.l2) {
-      const { x, y, z } = bodyAxes(this._sunVec.clone().sub(m.pos));
-      return x.multiplyScalar(0.62).add(y.multiplyScalar(0.5)).add(z.multiplyScalar(0.6)).normalize();
+      const [ahead, cold, aside] = m.spec.view ?? [0.62, 0.5, 0.6];
+      const from = (side) => x.clone().multiplyScalar(ahead)
+        .addScaledVector(y, cold).addScaledVector(z, aside * side).normalize();
+      return behind(from(1)) >= behind(from(-1)) ? from(1) : from(-1);
     }
-    const { x, y, z } = bodyAxes(this._sunDir.clone());
-    const view = x.multiplyScalar(0.62).add(y.multiplyScalar(-0.45)).add(z.multiplyScalar(0.6));
-    const radial = m.pos.clone().normalize();
-    view.sub(radial.clone().multiplyScalar(view.dot(radial))).normalize();
-    return view.multiplyScalar(0.8).add(radial.multiplyScalar(0.6)).normalize();
+    const up = m.pos.clone().normalize();
+    const height = m.pos.length() / EARTH_R;
+    /** How much daylight there is on the part of Earth behind the craft. */
+    const daylight = (dir) => {
+      const b = m.pos.dot(dir);
+      const disc = b * b - m.pos.lengthSq() + EARTH_R * EARTH_R;
+      const ground = m.pos.clone().addScaledVector(dir, -(b - Math.sqrt(Math.max(disc, 0)))).normalize();
+      return smoothstep(ground.dot(this._sunDir), -0.1, 0.45);
+    };
+    let best = null;
+    for (const ahead of [0.3, 0.45, 0.6, 0.72]) {
+      for (let turn = -80; turn <= 80; turn += 10) {
+        const a = turn * Math.PI / 180;
+        const across = Math.sqrt(1 - ahead * ahead);
+        const dir = x.clone().multiplyScalar(ahead)
+          .addScaledVector(y, -Math.cos(a) * across).addScaledVector(z, Math.sin(a) * across);
+        const sun = dir.dot(this._sunDir);
+        // Too far from the Sun's side the arrays close up; right in front of it
+        // everything is flat-lit, and Hubble's open door hides its aperture.
+        let score = -((ahead - 0.5) ** 2) - 3 * Math.max(0, 0.38 - sun) - 3 * Math.max(0, sun - 0.66);
+        if (height < 3) {
+          const above = dir.dot(up);
+          score += 0.5 * daylight(dir) - 3 * Math.max(0, 0.34 - above) - 2 * Math.max(0, clamp(above, 0, 1) - 0.6);
+        } else score += 0.5 * behind(dir);
+        if (!best || score > best.score) best = { score, dir };
+      }
+    }
+    return best.dir;
   }
 
   /** `target` null means: the focused craft, wherever it is by then. */
-  _flyTo(target, distance, { toDir = null, speed = 1.2 } = {}) {
+  _flyTo(target, distance, { toDir = null } = {}) {
+    this._zoom.cancel();
     // During the intro a refocus (boot() calls one straight after setData; a
     // resize refit can add more) retargets the flight already under way. Each
     // used to restart it from t = 0, stretching a 3 s intro to ~10 s.
@@ -748,8 +1116,7 @@ export class SpaceScene {
       return;
     }
     this._fly = {
-      speed,
-      ease: this._intro ? 'inOut' : 'out',
+      seconds: null, // set from the path's length on the first frame
       fromDir: this.camera.position.clone().sub(this.controls.target).normalize(),
       toDir,
       fromTarget: this.controls.target.clone(),
@@ -762,22 +1129,28 @@ export class SpaceScene {
 
   _orientEarth() {
     this._orientAt = this._t;
-    this.earth.rotation.set(-OBLIQUITY_J2000, 0, earthRotationAngle(new Date(this.simNow())));
+    this.earth.rotation.set(-OBLIQUITY_J2000, 0, earthRotationAngle(new Date(this._heldMoment() ?? this.simNow())));
   }
 
   resize() {
     const el = this.canvas.parentElement ?? this.canvas;
     const w = Math.max(1, el.clientWidth);
     const h = Math.max(1, el.clientHeight);
-    this.renderer.setSize(w, h, false);
-    this.composer.setSize(w, h);
+    // Only when something changed: this reallocates every render target, and
+    // it is called on each tab switch.
+    const sizeKey = `${w}x${h}@${this.renderer.getPixelRatio()}`;
+    if (sizeKey !== this._sizeKey) {
+      this._sizeKey = sizeKey;
+      this.renderer.setSize(w, h, false);
+      this.composer.setSize(w, h);
+    }
     this.camera.aspect = w / h;
     // The view offset is in pixels, so it has to be rebuilt on every resize or
     // the framing drifts (and breaks entirely when crossing the mobile bp).
     if (w > 900) this.camera.setViewOffset(w, h, -0.15 * w, 0, w, h);
     else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
-    for (const m of this._lineMaterials) m.resolution.set(w, h);
+    fitLineWidths(this._lineMaterials, w, h);
     // The fitted distance depends on aspect. Refit when the size really
     // changed (not on every mobile URL-bar resize), debounced so a window drag
     // settles before the camera moves.
@@ -785,9 +1158,16 @@ export class SpaceScene {
       clearTimeout(this._refit);
       this._refit = setTimeout(() => this.applyFocus(this.focus, { keepView: true }), 150);
     }
-    if (this.stars.userData.material) {
-      this.stars.userData.material.uniforms.uPixelRatio.value = Math.min(window.devicePixelRatio, 2);
+    for (const o of [this.stars, ...(this._flows ?? [])]) {
+      o.userData.material.uniforms.uPixelRatio.value = this.renderer.getPixelRatio();
     }
+  }
+
+  /** Render at `ratio` device pixels per CSS pixel (createResolutionGovernor). */
+  setPixelRatio(ratio) {
+    this.renderer.setPixelRatio(ratio);
+    this.composer.setPixelRatio(ratio);
+    this.resize();
   }
 
   /* ---------------------------- frame ---------------------------- */
@@ -815,20 +1195,17 @@ export class SpaceScene {
 
     if (this._fly) {
       const f = this._fly;
-      f.t = Math.min(1, f.t + dt * f.speed);
-      // easeInOutCubic for the long intro, easeOutCubic for refocusing.
-      const e = f.ease === 'inOut'
-        ? (f.t < 0.5 ? 4 * f.t ** 3 : 1 - Math.pow(-2 * f.t + 2, 3) / 2)
-        : 1 - Math.pow(1 - f.t, 3);
       const toTarget = f.toTarget ?? follow?.pos ?? f.fromTarget;
+      // Out, across, and in again, over five orders of magnitude (zoomPath).
+      // Worked out afresh each frame: the craft it is heading for is moving.
+      const path = zoomPath(f.fromTarget.distanceTo(toTarget), f.fromDist, f.toDist);
+      f.seconds ??= this._intro ? 3.6 : THREE.MathUtils.clamp(0.7 + path.length * 0.125, 0.9, 2.6);
+      f.t = Math.min(1, f.t + dt / f.seconds);
+      const e = f.t * f.t * (3 - 2 * f.t);
+      const { along, distance } = path.at(e);
       const offset = this.camera.position.clone().sub(this.controls.target);
-      // Distance interpolates in log space: the flights here cross orders of
-      // magnitude (beyond L2 to a 100 km model), and a linear blend spent
-      // almost the whole flight far out, then lurched in at the end.
-      const want = f.userDistance
-        ? offset.length()
-        : Math.exp(Math.log(f.fromDist) + (Math.log(f.toDist) - Math.log(f.fromDist)) * e);
-      this.controls.target.lerpVectors(f.fromTarget, toTarget, e);
+      const want = f.userDistance ? offset.length() : distance;
+      this.controls.target.lerpVectors(f.fromTarget, toTarget, along);
       // Swing the viewing angle along the shortest arc (a quaternion slerp; a
       // straight lerp of the vectors collapses when they oppose).
       let dir = offset.normalize();
@@ -846,7 +1223,9 @@ export class SpaceScene {
     // Labels, marker sizes, the near plane and the occlusion test were all
     // computed against last frame's camera, and with damping that lag showed
     // as labels swimming off their craft while the view turned.
-    this.controls.update();
+    this._zoom.update(dt);
+    // With dt the idle drift runs at one speed; without, twice as fast at 120 Hz.
+    this.controls.update(dt);
     // Earth's size for this camera first, then the floor from it. The other
     // way round the floor came from last frame's enlargement: switching from
     // an L2 tab (Earth drawn ~2x) or All orbits (~9x) to Hubble shoved the
@@ -855,6 +1234,7 @@ export class SpaceScene {
     const tanHalf = Math.tan((this.camera.fov * Math.PI) / 360);
     this._fitEarth(H, tanHalf);
     this._keepOutOfEarth();
+    this._fitMoon(H, tanHalf);
     this.camera.updateMatrixWorld();
     this._fitDepth();
 
@@ -868,7 +1248,9 @@ export class SpaceScene {
       // An Earth orbiter's trail fades once its whole loop is a few dozen
       // pixels round Earth: from far out the four of them summed into one
       // white knot that hid the planet, and showed nothing a marker doesn't.
-      const zoomK = m.l2 ? 1 : THREE.MathUtils.smoothstep(m.reach * pxPerUnitAtEarth, 14, 60);
+      // TESS's reaches almost to the Moon, so it lasted longest, and its glow
+      // alone drowned Earth in All orbits.
+      const zoomK = m.l2 ? 1 : THREE.MathUtils.smoothstep(m.reach * pxPerUnitAtEarth, 14, 300);
       for (const l of [m.trail, m.glow, m.ahead, m.drop]) {
         if (!l) continue;
         const mat = l.userData.material;
@@ -879,7 +1261,10 @@ export class SpaceScene {
       const d = this.camera.position.distanceTo(m.pos);
       // Glint shrinks away as the camera closes in, revealing the model.
       const nearK = THREE.MathUtils.smoothstep(d, m.clearance * 12, m.clearance * 60);
-      m.marker.scale.setScalar(m.marker.userData.screenSize * d * pulse * nearK);
+      // In low orbit, seen from far out, a full-size marker is bigger than Earth
+      // and Hubble's and Fermi's hid it; shrink them to sparks on its edge.
+      const crowdK = m.l2 ? 1 : 0.3 + 0.7 * THREE.MathUtils.smoothstep(m.reach * pxPerUnitAtEarth, 14, 130);
+      m.marker.scale.setScalar(m.marker.userData.screenSize * d * pulse * nearK * crowdK);
       m.marker.visible = nearK > 0.01;
       // Inside an Earth held at its minimum size, a low-orbit marker would be
       // buried in the globe; draw it over the top instead.
@@ -902,7 +1287,6 @@ export class SpaceScene {
     }
 
     for (const f of this._flows ?? []) f.userData.update(this._t);
-    this.stars.userData.material.uniforms.uTime.value = this._t;
     this.earth.userData.tick(dt);
     // Earth turns at its real rate on the scene's clock: imperceptible live,
     // a full turn every ~86 s at 1,000x.
@@ -910,10 +1294,13 @@ export class SpaceScene {
 
     this._layoutLabels(H, tanHalf);
 
+    this._bakeReflections?.();
     this.viewLight.position.copy(this.camera.position);
     this.viewLight.target.position.copy(this.controls.target);
+    const lit = this._lightModels();
     this.composer.render();
-    renderOverlay(this.renderer, this.scene, this.camera);
+    renderOverlay(this.renderer, this.scene, this.camera, { origin: lit?.pos, shadows: this._shadowDue });
+    this._shadowDue = false;
   }
 
   /**
@@ -943,6 +1330,17 @@ export class SpaceScene {
     this._earthPx = truePx * k;
   }
 
+  /** The same rule for the Moon, and whether Earth is in front of it. */
+  _fitMoon(H, tanHalf) {
+    const m = this.moon;
+    if (!m?.shown) return;
+    const toCam = this.camera.position.clone().sub(m.pos);
+    const truePx = (m.radius / (Math.max(1e-6, toCam.length()) * tanHalf)) * (H / 2);
+    m.px = Math.max(truePx, MOON_MIN_PX);
+    m.mesh.scale.setScalar(m.px / truePx);
+    m.occluded = rayHitsSphere(m.pos, toCam, EARTH_R * this.earthScale);
+  }
+
   /**
    * Near plane from the viewing distance, for depth precision from a close-up
    * to the whole system; far plane, sky and Sun from how far the camera is
@@ -951,8 +1349,11 @@ export class SpaceScene {
   _fitDepth() {
     const dist = this.camera.position.distanceTo(this.controls.target);
     const reach = this.camera.position.length() + 3200; // L2 halos run ~2,300 units out
-    const near = THREE.MathUtils.clamp(dist * 0.01, 0.0005, 40);
     const far = reach * 1.6;
+    // Never under 4e-7 of the far plane: below that, 32-bit rounding puts
+    // points near the far end past it at random, and close-ups of the small
+    // craft had black holes in the sky and missing stars.
+    const near = Math.min(Math.max(dist * 0.01, far * 4e-7), 40);
     if (Math.abs(near - this.camera.near) / this.camera.near > 0.2
       || Math.abs(far - this.camera.far) / this.camera.far > 0.2) {
       this.camera.near = near;
@@ -978,11 +1379,29 @@ export class SpaceScene {
   _layoutLabels(H, tanHalf) {
     const cam = this.camera;
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion);
+    const rightward = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion);
     const rect = this.canvas.getBoundingClientRect();
     const W = rect.width || 1;
     const p = new THREE.Vector3();
     const items = [];
+    const sides = (px) => ({ up: px, down: px, right: px, left: px });
+    // How far a model reaches from its own origin along the screen's axes. Its
+    // bounding radius isn't enough: Euclid's tube stands well off-centre, and
+    // its tag sat across the opening.
+    const mid = new THREE.Vector3();
+    const half = new THREE.Vector3();
+    const axis = new THREE.Vector3();
+    const extents = (m, pxPerUnit) => {
+      m.box.getCenter(mid).applyQuaternion(m.craft.quaternion);
+      m.box.getSize(half).multiplyScalar(0.5);
+      const reach = (dir) => [0, 1, 2].reduce((sum, i) => sum + half.getComponent(i)
+        * Math.abs(axis.set(+(i === 0), +(i === 1), +(i === 2)).applyQuaternion(m.craft.quaternion).dot(dir)), 0);
+      const [ru, rr, cu, cr] = [reach(up), reach(rightward), mid.dot(up), mid.dot(rightward)];
+      return {
+        up: (ru + cu) * pxPerUnit, down: (ru - cu) * pxPerUnit,
+        right: (rr + cr) * pxPerUnit, left: (rr - cr) * pxPerUnit,
+      };
+    };
 
     for (const l of this._labels) {
       const m = l.userData.marker;
@@ -993,11 +1412,12 @@ export class SpaceScene {
       const tier = l.userData.tier ?? (l.userData.key === this.focus ? 'focus' : 'craft');
       // Earth's own tag only once Earth is too small to recognise.
       if (tier === 'earth' && this._earthPx > 40) { l.visible = false; continue; }
-      const k = { focus: 0.024, craft: 0.0165, l2: 0.018, earth: 0.0155, ring: 0.0145 }[tier];
+      if (tier === 'moon' && m.px > 60) { l.visible = false; continue; }
+      const k = { focus: 0.024, craft: 0.0165, l2: 0.018, earth: 0.0155, moon: 0.0155, ring: 0.0145 }[tier];
       const d = cam.position.distanceTo(anchor);
       const pxPerUnit = H / (2 * d * tanHalf);
-      const hPx = k * H / (2 * tanHalf);
-      let alpha = { focus: 1, craft: 0.88, l2: 0.95, earth: 0.8, ring: 0.62 }[tier];
+      const hPx = Math.max(k * H / (2 * tanHalf), TAG_MIN_PX[tier]);
+      let alpha = { focus: 1, craft: 0.88, l2: 0.95, earth: 0.8, moon: 0.8, ring: 0.62 }[tier];
       if (l.userData.key && l.userData.key === this._hovered) alpha = 1;
       // Zoomed right onto the selected craft, the model fills the view and the
       // tag would sit on it; fade it out instead.
@@ -1007,15 +1427,16 @@ export class SpaceScene {
       if (m?.occluded) alpha = 0;
       const prio = tier === 'focus' ? 0
         : l.userData.key === this._hovered ? 1
-          : tier === 'l2' ? 2 : tier === 'craft' ? 3 + d / 1e6 : tier === 'earth' ? 5 : 9;
+          : tier === 'l2' ? 2 : tier === 'craft' ? 3 + d / 1e6 : tier === 'earth' ? 5 : tier === 'moon' ? 6 : 9;
       items.push({
         l, tier, prio, alpha, d, pxPerUnit, hPx,
         wPx: hPx * (l.userData.aspect ?? 3),
         sx: (p.x + 1) / 2 * W,
         sy: (1 - p.y) / 2 * H,
         // The L2 tag clears the marker's ring, Earth's the globe, a craft tag its model.
-        clearPx: tier === 'earth' ? this._earthPx
-          : (tier === 'l2' ? this.l2?.clearance ?? 0 : l.userData.clearance ?? 0) * pxPerUnit,
+        clear: tier === 'earth' ? sides(this._earthPx) : tier === 'moon' ? sides(m.px)
+          : tier === 'l2' ? sides((this.l2?.clearance ?? 0) * pxPerUnit)
+            : m?.box ? extents(m, pxPerUnit) : sides(0),
       });
     }
     items.sort((a, b) => a.prio - b.prio);
@@ -1023,6 +1444,11 @@ export class SpaceScene {
     // Earth's disk is an obstacle from the start: once it is a few pixels
     // across, the tags of everything in low orbit otherwise land on top of it.
     const placed = [];
+    // So is whatever the page lays over the canvas: tags used to show in slivers
+    // between the cards of the reading panel.
+    for (const c of this.covered) {
+      placed.push({ x0: c.left - rect.left, x1: c.right - rect.left, y0: c.top - rect.top, y1: c.bottom - rect.top });
+    }
     if (this._earthPx < 120) {
       p.set(0, 0, 0).project(cam);
       if (p.z > -1 && p.z < 1) {
@@ -1037,16 +1463,19 @@ export class SpaceScene {
       const { l } = it;
       if (it.alpha <= 0.01) { l.visible = false; continue; }
       // Centre offset that leaves a few pixels between tag and what it names.
-      const base = Math.max(it.hPx * 0.75, it.clearPx + it.hPx * 0.5 + 6);
+      const off = (px) => Math.max(it.hPx * 0.75, px + it.hPx * 0.5 + 6);
       const step = it.hPx * 1.15;
       const sign = l.userData.below ? 1 : -1; // screen y grows downward
-      const side = it.clearPx + it.wPx / 2 + 8;
+      const first = off(l.userData.below ? it.clear.down : it.clear.up);
+      const second = off(l.userData.below ? it.clear.up : it.clear.down);
+      const right = it.clear.right + it.wPx / 2 + 8;
+      const left = -(it.clear.left + it.wPx / 2 + 8);
       const slots = [
-        [0, sign * base], [0, -sign * base],
-        [side, 0], [-side, 0],
-        [0, sign * (base + step)], [0, -sign * (base + step)],
-        [side, sign * step], [-side, sign * step], [side, -sign * step], [-side, -sign * step],
-        [0, sign * (base + 2 * step)], [0, -sign * (base + 2 * step)],
+        [0, sign * first], [0, -sign * second],
+        [right, 0], [left, 0],
+        [0, sign * (first + step)], [0, -sign * (second + step)],
+        [right, sign * step], [left, sign * step], [right, -sign * step], [left, -sign * step],
+        [0, sign * (first + 2 * step)], [0, -sign * (second + 2 * step)],
       ];
       let chosen = null;
       for (const [dx, dy] of slots) {
@@ -1074,7 +1503,7 @@ export class SpaceScene {
       l.scale.set(s * (l.userData.aspect ?? 3), s, 1);
       l.position.copy(l.userData.anchor)
         .addScaledVector(up, -dy / it.pxPerUnit)
-        .addScaledVector(right, dx / it.pxPerUnit);
+        .addScaledVector(rightward, dx / it.pxPerUnit);
     }
   }
 
@@ -1084,6 +1513,9 @@ export class SpaceScene {
     clearTimeout(this._idleTimer);
     this.controls.dispose();
     disposeObject(this.scene);
+    for (const model of Object.values(this._models)) disposeObject(model);
+    this._reflection?.target.dispose();
+    this.reflections.dispose();
     this.composer.dispose?.();
     this.renderer.dispose();
   }

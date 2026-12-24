@@ -46,9 +46,17 @@ a:hover { text-decoration: underline; }
 }
 #viewport canvas {
   display: block;
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
+  z-index: 1;
+  transition: opacity .16s ease-out;
 }
+/* The scene being dissolved away from (showStage), and a dip to black while the
+   rocket canvas changes what it shows (dipRocket). */
+#viewport canvas.is-under { z-index: 0; pointer-events: none; }
+#viewport canvas.is-dipped { opacity: 0; }
 #viewport canvas[hidden] { display: none; }
 
 /* Darkens the edges so overlaid text always has contrast, and pulls the eye
@@ -56,6 +64,7 @@ a:hover { text-decoration: underline; }
 #vignette {
   position: absolute;
   inset: 0;
+  z-index: 1; /* later in the page than the canvases, so over both */
   pointer-events: none;
   background:
     radial-gradient(ellipse 120% 90% at 62% 45%, transparent 38%, rgba(3, 5, 12, 0.75) 100%),
@@ -149,8 +158,11 @@ a:hover { text-decoration: underline; }
   font-size: 11.5px;
   color: var(--ink-3);
   text-align: right;
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
-  max-width: 300px;
+  max-width: 370px; /* "Last known position · 08 Dec 2026, 17:32 UTC" on one line */
+  /* Sunlit cloud can sit right behind it, where a shadow is not enough. */
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: rgba(5, 8, 16, 0.62);
 }
 .tl-clock strong { color: var(--ink); font-weight: 560; }
 .tl-clock span { white-space: nowrap; }
@@ -207,10 +219,6 @@ a:hover { text-decoration: underline; }
   mask-image: linear-gradient(90deg, #000 88%, transparent);
 }
 #tabs .tab { flex: 0 0 auto; }
-@media (min-width: 901px) and (max-width: 1500px) {
-  #topbar { gap: 18px; }
-  .tab { padding: 8px 10px; gap: 7px; font-size: 13px; }
-}
 /* Divider between the telescope tabs and the SpaceX tabs. */
 .tab-sep {
   flex: 0 0 1px;
@@ -241,6 +249,17 @@ a:hover { text-decoration: underline; }
   color: var(--ink);
   background: rgba(255, 255, 255, 0.075);
   border-color: var(--line);
+}
+/* After .tab, not before it: a media query adds no specificity, so placed
+   above, the base rule won and Starship stayed cut off on every laptop. */
+@media (min-width: 901px) and (max-width: 1500px) {
+  #topbar { gap: 16px; }
+  .tab { padding: 8px 9px; gap: 7px; font-size: 13px; }
+  .tab-sep { margin: 8px 3px; }
+}
+@media (min-width: 901px) and (max-width: 1360px) {
+  .brand-sub { display: none; }
+  .tab { padding: 8px 7px; gap: 6px; font-size: 12.5px; }
 }
 .tab-dot {
   width: 7px; height: 7px;
@@ -701,8 +720,8 @@ a:hover { text-decoration: underline; }
      to the very end. Over the canvas it covers nothing that matters. */
   bottom: 0; left: calc(var(--panel-w) + 44px); right: 0;
   z-index: 25;
-  padding: 9px 22px;
-  background: linear-gradient(0deg, rgba(5, 7, 15, 0.9), transparent);
+  padding: 34px 22px 9px;
+  background: linear-gradient(0deg, rgba(5, 7, 15, 0.92) 35%, transparent);
   pointer-events: none;
 }
 #legal p {
@@ -756,8 +775,6 @@ a:hover { text-decoration: underline; }
   .timelapse { top: 10px; right: 12px; }
   .tl-clock {
     max-width: 270px; font-size: 10.5px; line-height: 1.5;
-    /* Over a full-frame Earth the shadow alone is not enough to read it. */
-    padding: 4px 8px; border-radius: 8px; background: rgba(5, 8, 16, 0.62);
   }
   #vignette {
     background:

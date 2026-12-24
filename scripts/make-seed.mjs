@@ -397,7 +397,7 @@ const payload = {
       position: romanNow,
       rangeFromEarth: mag(romanNow),
       rangeFromL2: toL2(romanNow),
-      phase: toL2(romanNow) < 4e5 ? 'operational' : 'cruise',
+      phase: 'cruise', // reached L2 on 8 December 2026, after this seed was captured
       cruiseProgress: Math.min(1, mag(romanNow) / l2d),
       arc: romanArc,
       coverage: { notBefore: '2026-Aug-30 11:59:09', notAfter: '2026-Oct-12 12:58' },

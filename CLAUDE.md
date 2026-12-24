@@ -24,6 +24,9 @@ npm run test:track     # offline test of the page's interpolation between epheme
 npm run check:tle      # live: Fermi's TLE→ecliptic conversion vs Horizons, via Hubble
 ```
 
+`public/sky/` is built by hand with `node scripts/build-sky.mjs <exr> <tsv>` and committed; its
+header has the download commands. CI does not run it.
+
 `npm run shots` needs `npx playwright install chromium` once.
 
 ---
@@ -57,12 +60,16 @@ Do not undo these without a deliberate reason. Each exists because the alternati
    ephemeris rows, not plausible-looking ones.
 
 6. **The 3D view states its own exaggerations.** All seven telescopes share one scene
-   (`SpaceScene`). Earth is drawn at **true** size, held at `EARTH_MIN_PX` on screen only once
-   the camera is so far out it would be smaller — the zoom at which low orbits are inside those
-   pixels anyway. Every telescope is a simplified model at one shared scale
-   (`CRAFT_SCALE` in `models.js`, ~6,000×). The location cards state both through `SCALE_NOTE` in
-   `main.js`, built from those constants — keep that link intact — and say the roll about the
-   Sun line is illustrative. (The L2 view used to draw Earth ~9× at every zoom; that swallowed
+   (`SpaceScene`). Earth and the Moon are drawn at **true** size, held at `EARTH_MIN_PX` and
+   `MOON_MIN_PX` on screen only once the camera is so far out they would be smaller — the zoom at
+   which low orbits are inside Earth's pixels anyway. Every telescope is a model at one shared
+   scale (`CRAFT_SCALE` in `models.js`, ~6,000×); Webb's is NASA's own, the rest are
+   built by hand to published overall sizes, with fittings placed by eye.
+   The stars and Milky Way are real and in their true places, but brightened. The location cards
+   state all of this through `SCALE_NOTE` in `main.js`, built from those constants — keep that
+   link intact — and say the roll about the Sun line is illustrative. Hubble's and Fermi's also say
+   that Earth's finest detail is generated and that the craft stays lit in Earth's shadow
+   (`NEAR_EARTH_NOTE`). (The L2 view used to draw Earth ~9× at every zoom; that swallowed
    Hubble's and Fermi's orbits at 1.08 R, which is why the views were once separate.)
 
 7. **Rocket ground tracks are computed, never presented as tracked.** No public live telemetry
@@ -81,6 +88,9 @@ Do not undo these without a deliberate reason. Each exists because the alternati
   arrives. Requesting outside the window returns an error string with no `$$SOE`/`$$EOE`
   markers. `scripts/lib/horizons.mjs` parses the window out of that error and retries inside it.
   Keep that behaviour — without it the telescope fetcher hard-fails on a schedule.
+- **Roman's phase goes by date** (`ROMAN_AT_L2`, its insertion burn on 8 December 2026), not by
+  distance to L2: its orbit swings 300,000 to 770,000 km from the point, so a distance test
+  flipped it back to "in cruise".
 - Data is fenced between `$$SOE` and `$$EOE`. Absence of those markers *is* the error signal.
 - **`START_TIME`/`STOP_TIME` go out as dates, so Horizons judges the window at midnight.** A
   `Date` of `2026-08-30T12:30Z` is inside Roman's coverage; the `2026-08-30` that `ymd()`
@@ -101,8 +111,13 @@ Do not undo these without a deliberate reason. Each exists because the alternati
 - **Fermi is not in Horizons** (lookup finds only asteroid 8103 Fermi). It comes from CelesTrak
   elements for NORAD 33053 via SGP4 (`satellite.js`, a dev/CI dependency only).
 - **CelesTrak answers repeat requests with HTTP 500 and a valid JSON body.** Judge by the body.
-- The page moves every craft (the L2 ones too) along its arc by the **scene clock** and hides
-  it outside the arc — never extrapolate. An L2 craft is on the clock only while the
+- The page moves every craft (the L2 ones too) along its arc by the **scene clock** and
+  never extrapolates. Off its arc in real time, an Earth orbiter waits at its last known position
+  and the page dates it (`heldAt`); hiding it took its close-up away once the seed ran out. While
+  it is selected, Earth's rotation, the Moon and the light are of that moment too (`_heldMoment`).
+  If the snapshot's Sun doesn't reach it, `sunDirectionEcliptic` works out the direction (within
+  0.02° of Horizons), for light only: L2 and every figure still use the fetched Sun. In a
+  time-lapse the craft is hidden. An L2 craft is on the clock only while the
   snapshot's `sunArc` also reaches it (L2 follows the Sun); otherwise, in real time, it stands
   at its snapshot position and its tiles keep the snapshot's figures. The committed seed's Sun
   stops months before its JWST arc does — clocking the craft alone put it against an L2 from
@@ -139,10 +154,18 @@ Do not undo these without a deliberate reason. Each exists because the alternati
 - **One camera spans five orders of magnitude**, so per frame: near from the target distance;
   far, the sky's scale and the Sun's distance from the camera's distance to everything. A sky
   of fixed radius ends up in front of Earth from the far end of the zoom, and a Sun at a fixed
-  distance from the camera lands in front of Earth once the camera backs past it. Flights
-  interpolate distance in log space, or they hang far out and lurch in at the end.
-- **Trails that fade by colour must be additive** (`makeThickLine({ additive: true })`). With
-  normal blending a gradient to black is an opaque dark line — a stripe across the sunlit Earth.
+  distance from the camera lands in front of Earth once the camera backs past it. Flights follow
+  `zoomPath()` (van Wijk & Nuij): back off, cross, close in. Straight-line flights crossed
+  1.5 million km a hundred km from the target, all blur.
+- **The wheel is ours, not OrbitControls'** (`attachSmoothZoom`): its damping covers rotation only,
+  so a mouse wheel zoomed in jumps. Ours eases toward a goal distance; touch pinch is still
+  OrbitControls'. `controls.update(dt)` needs its `dt`, or the idle turn runs at frame rate.
+- **Trails that fade by colour must be `additive` or `soft`** (`makeThickLine`). With normal
+  blending a gradient to black is an opaque dark line — a stripe across the sunlit Earth. The core
+  is additive without round caps, which beaded it; the wide glow is capsules blended with MAX,
+  since adding them beaded it and dropping the caps speckled every bend. Both patch LineMaterial's
+  shader: it writes `vec4(diffuseColor.rgb, alpha)`, so a fade must change `alpha`. The glow is
+  drawn from a subset of the points (`glowIndices`) — each capsule costs its full width.
   Earth-orbiter trails also fade once their whole loop is a few dozen pixels: from far out the
   four summed into a white knot over the planet.
 - **Dash sizes are world units**, so set them from the path (`_dash`): a fixed 600 km dash was
@@ -204,17 +227,71 @@ Do not undo these without a deliberate reason. Each exists because the alternati
 - **Telescope attitude is not decorative.** `models.js` builds both in a body frame (+X boresight,
   −Y toward the Sun) and `orientToSun()` puts the shield normal on the Sun vector from each
   spacecraft. Don't reintroduce a spin or a fixed rotation.
-- The Milky Way and starfield are generated in galactic coordinates and rotated by
-  `GALACTIC_TO_ECLIPTIC`, so the band is where it really is. That rotation lives on an inner
-  group with `matrixAutoUpdate` off; `createSky()` returns an outer group so it can be moved.
-  Setting `position` on the rotated group itself is silently ignored — the sky stopped
-  following the camera that way, and stars slid with parallax as the view turned.
+- **The sky is real, and arrives already in ecliptic J2000.** `scripts/build-sky.mjs` rotates
+  Hipparcos and NASA's Deep Star Maps from equatorial once, so `SpaceScene` turns nothing. It
+  checks nine landmarks (Magellanic Clouds, Polaris, Orion's Belt…) and refuses to write if one
+  is off, because a mirrored Milky Way looks perfectly plausible. The flight profile is
+  Earth-fixed, so `RocketScene` turns the sky by `eclipticToEarthFixed()` at the launch time; the
+  rocket model view places the vehicle nowhere, so there its angle is only scenery (`SCENIC_SKY`).
+- **Odd shapes in the Milky Way are usually real.** The dark curved edge right of the rocket
+  models is the Corona Australis cloud; it is in NASA's map too. The map plots catalogued stars,
+  so other galaxies apart from the Magellanic Clouds (Andromeda, say) are not in it.
+- **Load maps with `loadMap()` (`textures.js`), never `TextureLoader`.** The browser unpacks an
+  `<img>` on the main thread at first draw: 180 ms at load, and again for the rocket scene's own
+  GL context. Uploads also take turns, one a frame.
+- **A lost GL context comes back without its reflections.** Three re-uploads what it has a source
+  for; environment maps were drawn on the GPU. Both scenes rebake on `webglcontextrestored`.
+- **The rocket scene is warmed up in idle time** (`prewarm`), about 4.5 s after boot. Its first
+  frame used to freeze the first rocket tab for 217 ms.
+- **`createResolutionGovernor` lowers the pixel ratio only when that helps.** It judges by median
+  frame time, tries the lowest setting before giving up (frames come in whole refreshes, so one
+  step can save work and show nothing), and goes back to full if the display is the limit.
+- **Earth's fine detail is noise** (`DETAIL_GLSL`), at scales below the maps' pixels only: what is
+  where still comes from them, and mipmaps average it to nothing from farther out.
+- **`space.covered` holds the page furniture's rectangles**, so name tags keep clear of it. Update
+  it (`syncCovered` in `main.js`) if you move the controls or the panel.
+- **Cloudflare Pages answers a missing file with `index.html` and a 200**, there being no
+  `404.html`. Anything parsed as raw bytes must check what it got: the home page made a sky of
+  1,600 false stars.
+- **A sky, Moon or Webb file that fails to load warns and degrades** — no stars, a grey Moon, the
+  simple Webb — and never falls back to invented stars. `npm run shots` fails on those warnings,
+  since in a deploy they mean a missing file.
+- **The Moon needs both its own ephemeris and the Sun's at the clock's moment**, or its phase
+  would be wrong; without them the "Moon's distance" ring shows instead, as it does on seed data.
+  Its near side faces Earth to within libration, which is not modelled. The fetch is best effort:
+  a failed Moon request must not cost the telescopes their refresh.
+- **The hand-built telescopes share one kit, `craftKit.js`**: metres everywhere, texture
+  coordinates included, one mesh per finish. `Assembly.build()` centres each model on its middle,
+  which is what the camera turns about. Foil is a normal map of sharp creases with pillows between;
+  flat facets looked like galvanised steel and plain folds like water.
+- **Models are built one at a time after load** (`_buildModels`), the selected one first and the
+  rest at rest, and kept across data refreshes (`_models`). Until then `reach` in `BODIES` stands in
+  for a model's size: update it if a model's overall size changes. The `requestIdleCallback` there
+  needs its `timeout`: a machine too slow for its own frames is never idle, and showed no models.
+- **Only the craft nearest the camera gets its own light** (`_lightModels`, `craftLight.js`): what
+  its foil reflects (Milky Way, Sun, and Earth filling half the sky in low orbit) and the shadows it
+  casts on itself. The model pass draws with that craft at the origin, because shadows are worked
+  out in world space in 32 bits, too coarse 1,500 units out. The shadow map is redrawn only when the
+  craft turns.
+- **The near plane is never under 4e-7 of the far plane** (`_fitDepth`). Below that, rounding clips
+  points near the far end at random: black hexagons in the Milky Way behind small craft.
+- **`_closeUpDir` scores angles instead of assuming one.** The Sun and Earth can be any way round an
+  Earth orbiter; a fixed rule caught Hubble's arrays edge-on against empty sky.
+- **Webb's cold side is lit by almost nothing**, so its mirror and shadowed foil get their look
+  from an environment baked in `webb.js`: the real sky plus its own sunshield. It is rebaked only
+  when the attitude moves by 2°. Mirror normals are computed from the 15.88 m radius of curvature,
+  as the file's own are faceted, about a centre at y = 3.375 m in the file (`PRIMARY`); the 18
+  segments are told apart in the shader. `webb.js` is imported dynamically — keep it out of the main
+  chunk: with the Draco decoder and model it is 1.3 MB nothing should wait for.
 
 **CSS**
 - `#tabs` carries `flex: 1` (flex-basis `0%`) in the base rule, which beats `width: 100%` in the
   mobile media query. That kept the tab row on line one, squeezed to ~70px, with the buttons
   overflowing off-screen and unclickable on phones. The mobile rule now resets
   `flex: 0 0 100%`. Watch for the same trap if you add another wrapping flex child.
+- Compact-tab media rules must come *after* `.tab`: placed before it they lost to the base rule,
+  and Starship's tab was cut off at 1440px.
+- On a phone (≤900px) the page itself scrolls, not `.panel-inner`; use `window.scrollTo`.
 
 **Headless rendering**
 - Under SwiftShader the render loop can starve the main thread, so DOM assertions need long
