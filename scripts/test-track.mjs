@@ -116,6 +116,15 @@ const fmt = (r) => `${r.pos.toFixed(1)} km, ${r.spd.toFixed(2)}% speed`;
   cases.push(['Chandra perigee (15 min)', worst(tr, orbit, ...perigee), 5, 0.5]);
 }
 
+// The Moon: arc only, 12-hour steps, at perigee where it moves fastest.
+{
+  const orbit = kepler({ a: 384400, e: 0.0549, inc: 5.1 });
+  const arc = [];
+  for (let t = 0; t <= 60 * 86400000; t += 720 * MIN) arc.push({ t: iso(t), ...orbit(t) });
+  const period = 2 * Math.PI * Math.sqrt(384400 ** 3 / MU) * 1000;
+  cases.push(['Moon perigee (12 h)', worst(new Track(arc), orbit, period - 86400000, period + 86400000), 1, 0.1]);
+}
+
 let failed = 0;
 for (const [name, got, maxKm, maxPct, before] of cases) {
   const ok = got.pos <= maxKm && got.spd <= maxPct;

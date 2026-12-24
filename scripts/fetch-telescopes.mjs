@@ -20,6 +20,14 @@ const OUT = resolve(ROOT, 'public/data/telescopes.json');
 const DAY = 86400000;
 
 /**
+ * Roman's L2 orbit insertion burn: 9 a.m. EST, 8 December 2026 (NASA's Roman
+ * blog, 11 December 2026). A date, because distance can't tell: its orbit
+ * swings between about 300,000 and 770,000 km from L2, so "within 400,000 km"
+ * read as arrived in early December and cruising again two weeks later.
+ */
+const ROMAN_AT_L2 = Date.parse('2026-12-08T14:00:00Z');
+
+/**
  * Sun-Earth L2 sits on the anti-Sun line at ~1.0004% of the Sun's distance.
  *   r/R = (m_earth+moon / 3 m_sun)^(1/3) = 0.0100038
  * Computing it from the live Sun range (rather than hardcoding 1.5e6 km) keeps
@@ -50,6 +58,21 @@ const NEAR_EARTH = {
   // TESS's dense arc already reaches the look-ahead horizon.
   tess: { source: 'horizons', back: 16 * 24, ahead: LOOKAHEAD_HOURS, step: 180 },
 };
+
+/**
+ * The Moon, for the 3D view. A lap behind and one ahead, so its whole path can
+ * be drawn and it stays on its ephemeris through the time-lapse and through a
+ * snapshot that has gone stale. 12-hour samples interpolate to well under a
+ * kilometre (`npm run test:track`).
+ */
+const MOON = { back: 28 * DAY, ahead: 32 * DAY, step: '12h' };
+
+async function moonBody(now) {
+  const { points } = await vectors(BODIES.moon.id, {
+    start: new Date(now.getTime() - MOON.back), stop: new Date(now.getTime() + MOON.ahead), step: MOON.step,
+  });
+  return { label: BODIES.moon.label, naifId: BODIES.moon.id, radiusKm: 1737.4, arc: compact(points) };
+}
 
 /**
  * The look-ahead as { start, stepMinutes, xyz } — a flat, 0.1 km-rounded list
@@ -175,6 +198,13 @@ async function main() {
     else console.warn(`  ${nearKeys[i]} skipped: ${r.reason?.message ?? r.reason}`);
   });
 
+  // Scenery, not a telescope: without it the page draws the Moon's distance as
+  // a ring, so its failure must not cost the snapshot.
+  const moon = await moonBody(now).catch((err) => {
+    console.warn(`  moon skipped: ${err.message}`);
+    return null;
+  });
+
   const l2 = l2From(sunNow);
   const romanRange = magnitude(romanNow);
   const jwstRange = magnitude(jwstNow);
@@ -213,9 +243,7 @@ async function main() {
         rangeFromL2: toL2(romanNow, romanL2),
         // L2's distance at the position's moment, for "still to travel".
         l2Distance: romanL2.distance,
-        // Roman is cruising to L2 until ~late Nov 2026. Flip to 'operational'
-        // automatically once it is inside the halo neighbourhood.
-        phase: toL2(romanNow, romanL2) < 4e5 ? 'operational' : 'cruise',
+        phase: Date.parse(romanNow.t) >= ROMAN_AT_L2 ? 'operational' : 'cruise',
         cruiseProgress: Math.min(1, romanRange / romanL2.distance),
         arc: romanArc.points,
         coverage: romanArc.coverage,
@@ -235,6 +263,7 @@ async function main() {
       ...nearBodies,
     },
     sunArc: sunArc.points,
+    ...(moon ? { moon } : {}),
   };
 
   await mkdir(dirname(OUT), { recursive: true });
@@ -250,6 +279,7 @@ async function main() {
     (romanNow.stale ? ` (position as of ${romanNow.t}, where the arc ends)` : '') + '\n' +
     `  Euclid ${(magnitude(euclidNow) / 1e6).toFixed(4)}M km from Earth, ${(toL2(euclidNow) / 1e3).toFixed(0)}k km from L2, ${euclidArc.points.length} arc pts\n` +
     `  L2    ${(l2.distance / 1e6).toFixed(4)}M km\n` +
+    (moon ? `  Moon  ${(magnitude(positionAt(moon.arc, now.getTime())) / 1e3).toFixed(1)}k km from Earth, ${moon.arc.length} arc pts\n` : '') +
     Object.entries(nearBodies).map(([k, b]) => `  ${k.padEnd(7)} ${(b.rangeFromEarth / 1e3).toFixed(1)}k km from Earth's centre, `
       + `period ${b.orbit?.periodMinutes.toFixed(1)} min, perigee ${b.orbit?.perigeeKm.toFixed(0)} km, `
       + `apogee ${b.orbit?.apogeeKm.toFixed(0)} km, incl ${b.orbit?.inclinationDeg.toFixed(2)}°, ${b.arc.length} arc pts`

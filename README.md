@@ -18,8 +18,9 @@ runs the clock at 100×, 1,000× or 10,000× along each craft's predicted epheme
 for the Earth orbiters, fetched with the rest of the data, never extrapolated), looping back to
 now at the end; toggle it off to snap back to real-time positions.
 
-Earth is drawn at true size, enlarged only when zoomed out so far it would shrink below a few
-pixels; the telescopes are models about 6,000× life size at one shared scale.
+Earth and the Moon are drawn at true size, enlarged only when zoomed out so far they would shrink
+below a few pixels; the telescopes are models about 6,000× life size at one shared scale. The
+stars and the Milky Way behind them are the real ones, where they really are.
 
 ---
 
@@ -37,7 +38,8 @@ This is not a stylistic preference — every upstream source forbids the alterna
 | Spaceflight News API | CORS works, but there's no reason for every visitor to re-fetch the same articles. |
 
 So: a GitHub Actions job runs every 30 minutes, writes `public/data/*.json`, builds, and
-uploads the result to Cloudflare Pages. The page loads three small JSON files and nothing else.
+uploads the result to Cloudflare Pages. The page loads those three JSON files plus the images,
+star catalogue and Webb model that ship with the site, and calls nobody else.
 
 ### Why Direct Upload rather than Git-connected Pages
 
@@ -97,7 +99,8 @@ npm run dev          # http://localhost:5173
 ```
 
 The repo ships with **seeded** data captured from the live APIs on 2026-09-20, so the scene
-renders correctly on first clone with no network access. To pull fresh data:
+renders correctly on first clone with no network access. That snapshot has no Moon or look-ahead,
+so it shows a ring at the Moon's distance and no time-lapse. To pull fresh data:
 
 ```bash
 npm run fetch:all              # all three sources
@@ -158,17 +161,21 @@ rather than implying a downlink exists.
 Being clear about this is the difference between a data visualisation and a screensaver.
 
 **Real:** spacecraft positions, trajectory paths, the Sun direction, the L2 point, the
-Sun–Earth–L2 axis, Starship's orbital ground-track geometry.
+Sun–Earth–L2 axis, the Moon's position and phase, Starship's orbital ground-track geometry, and
+the sky: every star brighter than magnitude 7.5 (about 25,500, from ESA's Hipparcos catalogue) in
+its true place, brightness order and colour, over NASA's map of the Milky Way.
 
-**Illustrative:** Earth is drawn about 9× oversized; the telescopes are simplified models built
-from published dimensions, drawn at one shared scale many orders of magnitude too large (at true
-scale Webb's 6.5 m mirror is far below one pixel at a 1.2-million-km viewing distance). Each holds
-its real Sun-facing attitude, but its roll about the Sun line is a fixed choice, not the current
-pointing. The starfield is a plausible magnitude distribution, not a real catalogue.
+**Illustrative:** the telescopes are drawn at one shared scale, about 6,000× life size (at true
+scale Webb's 6.5 m mirror is far below one pixel at a 1.2-million-km viewing distance). Webb is
+NASA's own 3D model with finishes chosen to look like photographs of it; the others are simplified
+models built from published dimensions. Each holds its real Sun-facing attitude, but its roll
+about the Sun line is a fixed choice, not the current pointing. The sky is much brighter than an
+eye or camera would see it beside a sunlit spacecraft. Behind the rocket models, the sky's angle
+is chosen for the view; in *Flight profile* it is the sky at the launch time.
 
 **Real but not live:** Earth imagery is NASA Blue Marble (Dec 2004), Black Marble 2016 city
-lights and a static cloud composite — real geography, not today's weather. The Milky Way band is
-placed on the true galactic plane.
+lights and a static cloud composite — real geography, not today's weather. Its pixels are 10 to
+20 km across, so detail finer than that, in the views from low orbit, is generated.
 
 The UI states the exaggeration factor on the location cards.
 
@@ -188,19 +195,24 @@ scripts/
   lib/tle.mjs                  CelesTrak elements + SGP4, TEME → ecliptic J2000 (Fermi)
   lib/orbit.mjs                period, perigee, apogee, inclination measured from an arc
   fetch-telescopes.mjs         JWST (-170), Roman (-211), Euclid (-680), Hubble (-48), Chandra (-151),
-                               TESS (-95), Sun (10), Fermi (NORAD 33053) → telescopes.json
+                               TESS (-95), Sun (10), Moon (301), Fermi (NORAD 33053) → telescopes.json
   check-tle-frame.mjs          live cross-check of the Fermi frame conversion
   fetch-spacex.mjs             Launch Library 2: Falcon 9, Falcon Heavy, Starship → spacex.json
   fetch-news.mjs               Spaceflight News API → news.json
   make-seed.mjs                regenerates the committed seed snapshot
+  build-sky.mjs                star catalogue + Milky Way map → public/sky/ (run by hand)
   screenshot.mjs               headless render + smoke assertions (npm run shots)
 public/data/*.json             the static snapshots the page reads
+public/sky, textures, models   real stars, Milky Way, Earth and Moon images, NASA's Webb model
 src/
   main.js                      data loading, panel rendering, tab + countdown logic
   styles.css                   the whole interface
   scene/
-    common.js                  sky, Earth, labels, thick lines, bloom, env map, overlay pass
+    common.js                  Earth, Moon, labels, thick lines, bloom, env map, overlay pass
+    textures.js                loads the maps, unpacked off the main thread
+    sky.js                     the real stars and Milky Way, and their turn into Earth-fixed axes
     models.js                  JWST, Roman, Euclid models + Sun-facing attitude
+    webb.js                    NASA's detailed Webb model, its finishes and reflections (lazy)
     orbitModels.js             Hubble, Chandra, TESS, Fermi models
     rockets.js                 Falcon 9, Falcon Heavy, Starship models
     SpaceScene.js              all seven telescopes in one scene, Earth at true size, zoomable
@@ -244,3 +256,8 @@ Not affiliated with NASA, ESA, CSA, STScI or SpaceX. Data from JPL Horizons (pub
 CelesTrak (orbital elements for Fermi),
 The Space Devs' Launch Library 2 and Spaceflight News API (free, community-funded — they take
 [Patreon support](https://www.patreon.com/TheSpaceDevs)).
+
+Images and models: Milky Way from NASA/Goddard Scientific Visualization Studio's
+[Deep Star Maps 2020](https://svs.gsfc.nasa.gov/4851), made from ESA Gaia DR2; stars from the ESA
+Hipparcos Catalogue; Moon from NASA's CGI Moon Kit (Lunar Reconnaissance Orbiter); Webb model from
+NASA 3D Resources; Earth from NASA Blue Marble and Black Marble.

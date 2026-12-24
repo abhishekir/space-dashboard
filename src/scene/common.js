@@ -6,235 +6,9 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-
-/* ------------------------------------------------------------------ *
- * Sky: galactic frame, starfield, Milky Way
- * ------------------------------------------------------------------ */
+import { loadMap } from './textures.js';
 
 const DEG = Math.PI / 180;
-
-/** Unit vector from ecliptic longitude/latitude in degrees. */
-function eclipticDir(lonDeg, latDeg) {
-  const l = lonDeg * DEG, b = latDeg * DEG;
-  return new THREE.Vector3(Math.cos(b) * Math.cos(l), Math.cos(b) * Math.sin(l), Math.sin(b));
-}
-
-/**
- * Rotation from galactic coordinates (X toward the Galactic Centre, Z toward
- * the north galactic pole) into Ecliptic J2000 — the scene frame. Pole and
- * centre are the IAU galactic definitions converted to ecliptic J2000:
- * NGP λ 180.02°, β +29.81°; GC λ 266.84°, β −5.54°. So the Milky Way band in
- * the L2 view lies where it really is relative to the Sun–Earth line.
- */
-export const GALACTIC_TO_ECLIPTIC = (() => {
-  const z = eclipticDir(180.02, 29.81);
-  const xRaw = eclipticDir(266.84, -5.54);
-  const x = xRaw.sub(z.clone().multiplyScalar(xRaw.dot(z))).normalize();
-  const y = new THREE.Vector3().crossVectors(z, x);
-  return new THREE.Matrix4().makeBasis(x, y, z);
-})();
-
-/**
- * Points on a large sphere, with a plausible stellar colour/magnitude spread.
- * Deliberately not a real catalogue — it is a backdrop, not a sky map. About a
- * third of the stars crowd toward the galactic plane, as they do in the real
- * sky, so the field thickens along the Milky Way band instead of being uniform
- * noise. Positions are generated in galactic coordinates; callers rotate the
- * Points object into their scene frame.
- */
-export function createStarfield({ count = 14000, radius = 900 } = {}) {
-  const positions = new Float32Array(count * 3);
-  const colors = new Float32Array(count * 3);
-  const sizes = new Float32Array(count);
-  const phases = new Float32Array(count);
-
-  // Rough main-sequence colour ramp, blue-white through to orange-red.
-  const palette = [
-    new THREE.Color(0x9bb0ff), new THREE.Color(0xaabfff), new THREE.Color(0xcad7ff),
-    new THREE.Color(0xf8f7ff), new THREE.Color(0xfff4ea), new THREE.Color(0xffd2a1),
-    new THREE.Color(0xffb56c),
-  ];
-
-  // Box–Muller, for a Gaussian spread of galactic latitude.
-  const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
-
-  for (let i = 0; i < count; i++) {
-    let u;
-    if (i % 3 === 0) {
-      u = Math.sin(THREE.MathUtils.clamp(gauss() * 0.16, -1.4, 1.4));
-    } else {
-      u = Math.random() * 2 - 1;
-    }
-    const theta = Math.random() * Math.PI * 2;
-    const s = Math.sqrt(1 - u * u);
-    const r = radius * (0.85 + Math.random() * 0.15);
-    positions[i * 3] = r * s * Math.cos(theta);
-    positions[i * 3 + 1] = r * s * Math.sin(theta);
-    positions[i * 3 + 2] = r * u;
-
-    // Heavily weighted to dim stars so the few bright ones read as bright.
-    const mag = Math.pow(Math.random(), 3.2);
-    const c = palette[Math.floor(Math.pow(Math.random(), 1.6) * palette.length)];
-    const b = 0.22 + mag * 0.95;
-    colors[i * 3] = c.r * b;
-    colors[i * 3 + 1] = c.g * b;
-    colors[i * 3 + 2] = c.b * b;
-    sizes[i] = 0.55 + mag * 4.2;
-    phases[i] = Math.random() * Math.PI * 2;
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
-  geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
-
-  const mat = new THREE.ShaderMaterial({
-    uniforms: {
-      uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
-      uTime: { value: 0 },
-    },
-    vertexShader: /* glsl */ `
-      attribute float aSize;
-      attribute float aPhase;
-      varying vec3 vColor;
-      varying float vCore;
-      uniform float uPixelRatio;
-      uniform float uTime;
-      void main() {
-        // Only the brighter stars scintillate, and only a little — a whole
-        // field twinkling in unison reads as a screensaver.
-        float tw = smoothstep(2.2, 4.5, aSize) * 0.22 * sin(uTime * (0.7 + fract(aPhase) * 1.6) + aPhase);
-        vColor = color * (1.0 + tw);
-        vCore = smoothstep(2.5, 4.7, aSize);
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_Position = projectionMatrix * mv;
-        gl_PointSize = aSize * (1.0 + tw * 0.5) * uPixelRatio;
-      }`,
-    fragmentShader: /* glsl */ `
-      varying vec3 vColor;
-      varying float vCore;
-      void main() {
-        // Soft round sprite with a tight core — reads as a star, not a square.
-        vec2 d = gl_PointCoord - vec2(0.5);
-        float r = length(d) * 2.0;
-        float a = pow(smoothstep(1.0, 0.0, r), 2.2);
-        // The brightest few get a faint cross glint, like a real optic.
-        float spike = vCore * (smoothstep(0.08, 0.0, abs(d.x)) + smoothstep(0.08, 0.0, abs(d.y))) * (1.0 - r) * 0.5;
-        a = max(a, spike);
-        if (a < 0.01) discard;
-        gl_FragColor = vec4(vColor, a);
-      }`,
-    vertexColors: true,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-  });
-
-  const pts = new THREE.Points(geo, mat);
-  pts.frustumCulled = false;
-  pts.userData.material = mat;
-  return pts;
-}
-
-/**
- * The Milky Way as a glow on a background sphere: a thin bright disc, a
- * broader faint one, the central bulge, and dark dust lanes along the plane.
- * Built in galactic coordinates like the starfield, so both rotate together.
- * Intensities stay under the bloom thresholds on purpose — it is atmosphere,
- * and it must never compete with a trajectory for attention.
- */
-export function createMilkyWay({ radius = 960 } = {}) {
-  const mesh = new THREE.Mesh(
-    new THREE.SphereGeometry(radius, 96, 64),
-    new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      uniforms: { uStrength: { value: 1 } },
-      vertexShader: /* glsl */ `
-        varying vec3 vDir;
-        void main() {
-          vDir = normalize(position);
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }`,
-      fragmentShader: /* glsl */ `
-        uniform float uStrength;
-        varying vec3 vDir;
-        vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
-        float hash(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
-        float noise(vec3 p){
-          vec3 i = floor(p), f = fract(p);
-          f = f*f*(3.0-2.0*f);
-          return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),
-                         mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
-                     mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),
-                         mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);
-        }
-        float fbm(vec3 p){
-          float v = 0.0, a = 0.5;
-          for (int i = 0; i < 6; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; }
-          return v;
-        }
-        void main() {
-          vec3 d = normalize(vDir);
-          float b = asin(clamp(d.z, -1.0, 1.0));     // galactic latitude
-          float l = atan(d.y, d.x);                  // galactic longitude, 0 = centre
-
-          float clumps = fbm(d * 3.0);
-          float fine = fbm(d * 9.0 + 4.0);
-          // Disc thickness wanders a little along its length, like the real band.
-          float w = 0.085 + 0.05 * clumps;
-          float disc = exp(-pow(b / w, 2.0)) * (0.55 + 0.9 * fine);
-          float halo = exp(-pow(b / 0.32, 2.0)) * 0.22;
-          float bulge = exp(-(l * l) / 0.42 - (b * b) / 0.05) * 1.25;
-          // Brighter toward the centre, fading toward the anticentre.
-          float along = 0.45 + 0.55 * (0.5 + 0.5 * cos(l));
-
-          // Dust lanes: dark filaments hugging the plane, strongest inward.
-          float dust = smoothstep(0.48, 0.72, fbm(d * 7.0 + 11.0)) * exp(-pow(b / 0.05, 2.0));
-          float lum = (disc * along + halo + bulge) * (1.0 - 0.8 * dust);
-
-          vec3 warm = lin(vec3(1.0, 0.86, 0.68));
-          vec3 cool = lin(vec3(0.62, 0.72, 1.0));
-          vec3 col = mix(cool, warm, clamp(bulge * 1.4 + along * 0.35, 0.0, 1.0)) * lum;
-          // Faint emission-nebula tint in a few clumps along the plane.
-          float neb = smoothstep(0.62, 0.8, fbm(d * 5.0 + 23.0)) * exp(-pow(b / 0.12, 2.0));
-          col += lin(vec3(0.9, 0.35, 0.5)) * neb * 0.25;
-
-          gl_FragColor = vec4(col * 0.085 * uStrength, 1.0);
-        }`,
-      blending: THREE.AdditiveBlending,
-      transparent: true,
-    }),
-  );
-  mesh.frustumCulled = false;
-  mesh.renderOrder = -10;
-  return mesh;
-}
-
-/**
- * Starfield + Milky Way, oriented to the real galactic plane in the ecliptic frame.
- *
- * The galactic rotation sits on an inner group with matrixAutoUpdate off; the
- * returned outer group is an ordinary one, so callers can move and scale it.
- * When the rotation was on the returned group itself, `sky.position.copy(...)`
- * was silently ignored — a scene that meant to keep the sky centred on the
- * camera didn't, and stars slid with parallax as the view turned.
- */
-export function createSky({ stars = 14000, radius = 900 } = {}) {
-  const sky = new THREE.Group();
-  const oriented = new THREE.Group();
-  const field = createStarfield({ count: stars, radius });
-  const band = createMilkyWay({ radius: radius * 1.07 });
-  oriented.add(band, field);
-  oriented.matrixAutoUpdate = false;
-  oriented.matrix.copy(GALACTIC_TO_ECLIPTIC);
-  sky.add(oriented);
-  sky.userData.radius = radius;
-  sky.userData.material = field.userData.material;
-  sky.userData.band = band.material;
-  return sky;
-}
 
 /* ------------------------------------------------------------------ *
  * Earth
@@ -249,20 +23,75 @@ export function createSky({ stars = 14000, radius = 900 } = {}) {
  * All public domain. Earlier versions used procedural noise continents, which
  * meant the Starbase pin and the ground track sat on made-up geography.
  */
+/**
+ * Tileable noise for detail finer than the Earth images hold, two channels.
+ * From low orbit one texel of the cloud map is a hundred pixels wide, and the
+ * planet behind Hubble and Fermi was a blur. It breaks up cloud edges and
+ * ground tone at scales the images can't show; what is where still comes from
+ * them. Mipmaps average it away to nothing from farther out, by themselves.
+ */
+let detailNoise = null;
+function loadDetailNoise(maxAniso = 1) {
+  if (detailNoise) return detailNoise;
+  const N = 256;
+  let seed = 11; // fixed, so the clouds don't change between visits
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const sum = [new Float32Array(N * N), new Float32Array(N * N)];
+  for (const out of sum) {
+    for (let cells = 8, amp = 0.5; cells <= 64; cells *= 2, amp *= 0.6) {
+      const grid = Float32Array.from({ length: cells * cells }, rnd);
+      const step = cells / N;
+      const s = (t) => t * t * (3 - 2 * t);
+      for (let y = 0; y < N; y++) {
+        const gy = y * step, y0 = Math.floor(gy), fy = s(gy - y0);
+        const r0 = y0 * cells, r1 = ((y0 + 1) % cells) * cells;
+        for (let x = 0; x < N; x++) {
+          const gx = x * step, x0 = Math.floor(gx), fx = s(gx - x0), x1 = (x0 + 1) % cells;
+          const a = grid[r0 + x0] * (1 - fx) + grid[r0 + x1] * fx;
+          const b = grid[r1 + x0] * (1 - fx) + grid[r1 + x1] * fx;
+          out[y * N + x] += (a * (1 - fy) + b * fy - 0.5) * amp;
+        }
+      }
+    }
+  }
+  const px = new Uint8Array(N * N * 4);
+  for (let i = 0; i < N * N; i++) {
+    px[i * 4] = Math.max(0, Math.min(255, (sum[0][i] * 1.15 + 0.5) * 255));
+    px[i * 4 + 1] = Math.max(0, Math.min(255, (sum[1][i] * 1.15 + 0.5) * 255));
+    px[i * 4 + 3] = 255;
+  }
+  detailNoise = new THREE.DataTexture(px, N, N);
+  detailNoise.wrapS = detailNoise.wrapT = THREE.RepeatWrapping;
+  detailNoise.minFilter = THREE.LinearMipmapLinearFilter;
+  detailNoise.magFilter = THREE.LinearFilter;
+  detailNoise.generateMipmaps = true;
+  detailNoise.anisotropy = maxAniso;
+  detailNoise.needsUpdate = true;
+  return detailNoise;
+}
+
+/** GLSL: `earthDetail(uv, warp)` returns tone in ±0.5 and a small UV offset. */
+const DETAIL_GLSL = /* glsl */ `
+  uniform sampler2D uNoise;
+  float earthDetail(vec2 uv, out vec2 warp) {
+    vec2 p = uv * vec2(2.0, 1.0);
+    vec2 a = texture2D(uNoise, p * 26.0).rg - 0.5;
+    vec2 b = texture2D(uNoise, p * 117.0 + 0.37).rg - 0.5;
+    vec2 c = texture2D(uNoise, p * 540.0 + 0.71).rg - 0.5;
+    warp = a * 0.0030 + b * 0.0009;
+    return a.r * 0.5 + b.g * 0.38 + c.r * 0.24;
+  }`;
+
 let earthTextures = null;
 function loadEarthTextures(maxAniso = 1) {
   if (earthTextures) return earthTextures;
-  const loader = new THREE.TextureLoader();
   const ready = { value: 0 };
   let pending = 3;
   const done = () => { if (--pending === 0) ready.value = 1; };
   const load = (url, srgb) => {
-    const t = loader.load(url, done, undefined, () => {
-      // Missing imagery leaves uReady at 0 and the shader on its flat fallback.
-      console.warn(`Earth texture failed to load: ${url}`);
-    });
-    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    t.anisotropy = maxAniso;
+    const t = loadMap(url, { srgb, anisotropy: maxAniso });
+    // Missing imagery leaves uReady at 0 and the shader on its flat fallback.
+    t.userData.loaded.then(done, () => console.warn(`Earth texture failed to load: ${url}`));
     return t;
   };
   earthTextures = {
@@ -342,6 +171,7 @@ export function createEarth(radius = 1, { atmosphere = 1.22, clouds = true, maxA
         uClouds: { value: tex.clouds },
         uReady: tex.ready,
         uCloudShift: { value: 0 },
+        uNoise: { value: loadDetailNoise(maxAniso) },
         uOcean: { value: new THREE.Color(0x0b2a52) },
       },
       vertexShader: /* glsl */ `
@@ -361,6 +191,7 @@ export function createEarth(radius = 1, { atmosphere = 1.22, clouds = true, maxA
         uniform sampler2D uClouds; uniform float uReady; uniform float uCloudShift;
         uniform vec3 uOcean;
         varying vec2 vUv; varying vec3 vNormalW; varying vec3 vWorldPos;
+        ${DETAIL_GLSL}
 
         // Colour literals below are written in sRGB, as picked by eye.
         // THREE.Color uniforms and sRGB textures are converted to linear by
@@ -375,16 +206,20 @@ export function createEarth(radius = 1, { atmosphere = 1.22, clouds = true, maxA
           vec3 v = normalize(cameraPosition - vWorldPos);
           float mu = dot(n, sd);
 
-          vec3 albedo = mix(uOcean, texture2D(uDay, vUv).rgb, uReady);
+          vec2 warp;
+          float tone = earthDetail(vUv, warp);
+          vec3 albedo = mix(uOcean, texture2D(uDay, vUv + warp * 0.35).rgb, uReady);
           // Blue Marble oceans are dark and blue-dominant; that is enough of a
           // mask to keep the sun glint off the land.
           float water = smoothstep(0.015, 0.06, albedo.b - albedo.r) * (1.0 - smoothstep(0.12, 0.3, albedo.g));
+
+          albedo *= 1.0 + tone * 0.55 * (1.0 - water * 0.8);
 
           float dayMix = smoothstep(-0.10, 0.18, mu);
           vec3 col = albedo * (max(mu, 0.0) * 1.35 + 0.012);
 
           // Cloud shadows: sample the cloud map a hair toward the sun.
-          float shadow = texture2D(uClouds, vUv + vec2(uCloudShift, 0.0)).r * uReady;
+          float shadow = texture2D(uClouds, vUv + warp + vec2(uCloudShift, 0.0)).r * uReady;
           col *= 1.0 - 0.35 * shadow * dayMix;
 
           // Warm the terminator — the light there has crossed the most air.
@@ -393,11 +228,16 @@ export function createEarth(radius = 1, { atmosphere = 1.22, clouds = true, maxA
 
           // City lights. Black Marble paints unlit land a moonlit blue; the
           // lights are the warm part, so take red over blue as the signal.
-          vec3 nightTex = texture2D(uNight, vUv).rgb;
+          vec3 nightTex = texture2D(uNight, vUv + warp * 0.6).rgb;
           float lights = clamp((nightTex.r - nightTex.b * 0.75) * 5.0, 0.0, 1.0) * uReady;
+          // One texel here is 20 km, a smooth blob from low orbit. Grain breaks
+          // it into streets; from farther out the grain averages to nothing.
+          float grain = texture2D(uNoise, vUv * vec2(960.0, 480.0)).g + texture2D(uNoise, vUv * vec2(3000.0, 1500.0) + 0.21).r - 1.0;
+          lights *= clamp(1.0 + grain * 5.0, 0.0, 2.6);
           float dark = 1.0 - smoothstep(-0.16, 0.04, mu);
           col += lin(vec3(1.0, 0.74, 0.42)) * lights * dark * 1.4;
-          col += nightTex * dark * 0.05 * uReady; // faint moonlit land
+          // Moonlight: without it a night launch showed a black disc.
+          col += (nightTex * 0.10 + albedo * lin(vec3(0.30, 0.40, 0.62)) * 0.16) * dark * uReady;
 
           // Sun glint off open water — sells it as an ocean, not paint.
           vec3 h = normalize(sd + v);
@@ -423,6 +263,7 @@ export function createEarth(radius = 1, { atmosphere = 1.22, clouds = true, maxA
         uniforms: {
           uSunDir: globe.material.uniforms.uSunDir,
           uClouds: { value: tex.clouds },
+          uNoise: globe.material.uniforms.uNoise,
           uReady: tex.ready,
         },
         vertexShader: /* glsl */ `
@@ -436,12 +277,17 @@ export function createEarth(radius = 1, { atmosphere = 1.22, clouds = true, maxA
           uniform vec3 uSunDir; uniform sampler2D uClouds; uniform float uReady;
           varying vec2 vUv; varying vec3 vNormalW;
           vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
+          ${DETAIL_GLSL}
           void main() {
-            float c = texture2D(uClouds, vUv).r;
+            vec2 warp;
+            float tone = earthDetail(vUv, warp);
+            float c = texture2D(uClouds, vUv + warp).r;
+            // Fray the edges, where the map is neither clear sky nor solid cloud.
+            c += tone * 1.1 * smoothstep(0.02, 0.3, c) * (1.0 - smoothstep(0.7, 1.0, c));
             float a = smoothstep(0.12, 0.85, c) * uReady;
             float mu = dot(normalize(vNormalW), normalize(uSunDir));
             float lit = smoothstep(-0.12, 0.3, mu);
-            vec3 col = mix(lin(vec3(1.0, 0.62, 0.42)), vec3(1.0), smoothstep(0.0, 0.3, mu)) * (0.02 + max(mu, 0.0) * 0.9);
+            vec3 col = mix(lin(vec3(1.0, 0.62, 0.42)), vec3(1.0), smoothstep(0.0, 0.3, mu)) * (0.02 + max(mu, 0.0) * 0.9) * (1.0 + tone * 0.28);
             gl_FragColor = vec4(col, a * (0.15 + 0.85 * lit));
           }`,
         transparent: true,
@@ -515,6 +361,64 @@ export function createEarth(radius = 1, { atmosphere = 1.22, clouds = true, maxA
     globe.material.uniforms.uCloudShift.value = -cloudMesh.rotation.z / (2 * Math.PI);
   };
   return group;
+}
+
+/* ------------------------------------------------------------------ *
+ * Moon
+ * ------------------------------------------------------------------ */
+
+/**
+ * The Moon, from NASA's CGI Moon Kit colour map (Lunar Reconnaissance Orbiter
+ * camera mosaic; public domain). Object space is Moon-fixed: +X the middle of
+ * the near side (longitude 0), +Z north. `userData.place` turns it.
+ */
+export function createMoon(radius = 1, { maxAniso = 1 } = {}) {
+  const ready = { value: 0 };
+  const map = loadMap('/textures/moon.jpg', { anisotropy: maxAniso });
+  map.userData.loaded.then(() => { ready.value = 1; }, () => console.warn('Moon texture failed to load'));
+  const moon = new THREE.Mesh(
+    new THREE.SphereGeometry(radius, 96, 64).rotateX(Math.PI / 2),
+    new THREE.ShaderMaterial({
+      uniforms: { uSunDir: { value: new THREE.Vector3(1, 0, 0) }, uMap: { value: map }, uReady: ready },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv; varying vec3 vNormalW; varying vec3 vWorldPos;
+        void main() {
+          vUv = uv;
+          vNormalW = normalize(mat3(modelMatrix) * normal);
+          vWorldPos = (modelMatrix * vec4(position, 1.0)).xyz;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uSunDir; uniform sampler2D uMap; uniform float uReady;
+        varying vec2 vUv; varying vec3 vNormalW; varying vec3 vWorldPos;
+        void main() {
+          vec3 n = normalize(vNormalW);
+          float mu0 = max(dot(n, normalize(uSunDir)), 0.0);
+          float mu = max(dot(n, normalize(cameraPosition - vWorldPos)), 0.0);
+          // Lommel–Seeliger: dust scatters light back the way it came, so a full
+          // Moon is evenly bright to its edge instead of shaded like a ball.
+          float lit = 2.0 * mu0 / max(mu0 + mu, 1e-3);
+          vec3 albedo = mix(vec3(0.2), texture2D(uMap, vUv).rgb, uReady);
+          gl_FragColor = vec4(albedo * (lit * 0.62 + 0.004), 1.0);
+        }`,
+    }),
+  );
+  const x = new THREE.Vector3(), y = new THREE.Vector3(), z = new THREE.Vector3();
+  const basis = new THREE.Matrix4();
+  /**
+   * Put it at `pos` (Earth at the origin, ecliptic frame), lit from `sunDir`.
+   * The near side faces Earth and its axis is taken as ecliptic north, which is
+   * right to 1.5°; the few degrees it rocks each month are left out.
+   */
+  moon.userData.place = (pos, sunDir) => {
+    moon.position.copy(pos);
+    x.copy(pos).negate().normalize();
+    z.set(0, 0, 1).addScaledVector(x, -x.z).normalize();
+    y.crossVectors(z, x);
+    moon.quaternion.setFromRotationMatrix(basis.makeBasis(x, y, z));
+    moon.material.uniforms.uSunDir.value.copy(sunDir);
+  };
+  return moon;
 }
 
 /* ------------------------------------------------------------------ *
@@ -720,7 +624,7 @@ export function renderOverlay(renderer, scene, camera) {
  * Line2. `colors` optionally gives a per-vertex gradient.
  */
 export function makeThickLine(points, {
-  color = 0xffffff, colors = null, width = 3, opacity = 1, dashed = false, additive = false,
+  color = 0xffffff, colors = null, width = 3, opacity = 1, dashed = false, additive = false, soft = false,
 } = {}) {
   const flat = [];
   for (const p of points) flat.push(p.x, p.y, p.z);
@@ -749,13 +653,76 @@ export function makeThickLine(points, {
     params.transparent = true;
     params.depthWrite = false;
   }
+  // A wide soft glow: each segment is a capsule fading from its spine, and
+  // where capsules overlap the brighter one wins (MAX). Adding them doubled the
+  // light at every joint; leaving the round caps off instead opened wedges on
+  // the outside of each bend and speckled the inside.
+  if (soft) {
+    params.blending = THREE.CustomBlending;
+    params.blendEquation = THREE.MaxEquation;
+    params.blendSrc = params.blendDst = THREE.OneFactor;
+    params.transparent = true;
+    params.depthWrite = false;
+  }
   const mat = new LineMaterial(params);
   mat.resolution.set(window.innerWidth, window.innerHeight);
+  mat.userData.baseWidth = width; // fitLineWidths scales from this
+  if (additive || soft) {
+    const edits = soft
+      ? [['vec4 diffuseColor = vec4( diffuse, alpha );', `
+          float along = max( abs( vUv.y ) - 1.0, 0.0 );
+          float fromSpine = 1.0 - min( vUv.x * vUv.x + along * along, 1.0 );
+          alpha *= fromSpine * fromSpine;
+          vec4 diffuseColor = vec4( diffuse, alpha );`],
+        // MAX ignores blend factors, so the fade has to be in the colour.
+        ['gl_FragColor = vec4( diffuseColor.rgb, alpha );', 'gl_FragColor = vec4( diffuseColor.rgb * alpha, alpha );']]
+      // The thin core stays additive, without its caps, which would bead it.
+      : [['vec4 diffuseColor = vec4( diffuse, alpha );', `
+          if ( abs( vUv.y ) > 1.0 ) discard;
+          alpha *= 1.0 - smoothstep( 0.5, 1.0, abs( vUv.x ) );
+          vec4 diffuseColor = vec4( diffuse, alpha );`]];
+    mat.onBeforeCompile = (shader) => {
+      for (const [from, to] of edits) {
+        if (!shader.fragmentShader.includes(from)) console.warn('Trail shader patch did not apply');
+        shader.fragmentShader = shader.fragmentShader.replace(from, to);
+      }
+    };
+    mat.customProgramCacheKey = () => (soft ? 'trail-soft' : 'trail');
+  }
 
   const line = new Line2(geo, mat);
   if (dashed) line.computeLineDistances();
   line.userData.material = mat;
   return line;
+}
+
+/**
+ * Which of `n` path points a soft glow is drawn from: all of the last `dense`,
+ * then every `step`th. Each capsule is as wide as the glow whatever its length,
+ * so a glow through every point paints the same pixels dozens of times over.
+ * The craft end keeps every point: that is where a close-up would show the glow
+ * cutting a corner the trail does not. Same count for the same `n`, so
+ * updateThickLine can write in place.
+ */
+export function glowIndices(n, { dense = 60, step = 5 } = {}) {
+  const idx = [];
+  for (let i = n - 1; i > 0; i -= n - i <= dense ? 1 : step) idx.push(i);
+  idx.push(0);
+  return idx.reverse();
+}
+
+/**
+ * Match line materials to a canvas `w`×`h` CSS pixels: the resolution
+ * LineMaterial needs to turn widths into pixels, and the widths themselves,
+ * which were picked for a laptop-sized view. At those widths the trails on a
+ * phone's short banner merged into one glare.
+ */
+export function fitLineWidths(materials, w, h) {
+  const k = THREE.MathUtils.clamp(h / 820, 0.45, 1.2);
+  for (const m of materials) {
+    m.resolution.set(w, h);
+    if (m.userData.baseWidth) m.linewidth = m.userData.baseWidth * k;
+  }
 }
 
 /**
@@ -1076,6 +1043,125 @@ export function createComposer(renderer, scene, camera, { strength = 0.85, radiu
   composer.addPass(new OutputPass());
   composer.userData = { bloom };
   return composer;
+}
+
+/* ------------------------------------------------------------------ *
+ * Camera motion
+ * ------------------------------------------------------------------ */
+
+/**
+ * Wheel zoom that glides. OrbitControls moves the camera the whole step inside
+ * the wheel event and its damping covers rotation only, so a mouse wheel jumped
+ * a fifth of the way per notch. Each notch now moves a goal, and `update` eases
+ * towards it. Two-finger pinch on a touch screen still goes to OrbitControls.
+ *
+ * Listens in the capture phase and stops the event there, so OrbitControls
+ * never sees it; `onZoom` is told instead.
+ */
+export function attachSmoothZoom(canvas, controls, camera, onZoom = null) {
+  let goal = null;
+  const offset = new THREE.Vector3();
+  canvas.addEventListener('wheel', (e) => {
+    if (!controls.enabled || !controls.enableZoom) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    let dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1);
+    if (e.ctrlKey) dy *= 10; // a trackpad pinch arrives as a tiny ctrl+wheel
+    const from = goal ?? camera.position.distanceTo(controls.target);
+    goal = THREE.MathUtils.clamp(
+      from * 0.95 ** (-controls.zoomSpeed * dy * 0.01), controls.minDistance, controls.maxDistance);
+    onZoom?.();
+  }, { capture: true, passive: false });
+  const cancel = () => { goal = null; };
+  canvas.addEventListener('pointerdown', cancel);
+  return {
+    cancel,
+    /** Call once a frame, before controls.update(). */
+    update(dt) {
+      if (goal === null) return;
+      offset.copy(camera.position).sub(controls.target);
+      const d = offset.length();
+      const left = Math.log(goal / d);
+      // Same feel at any frame rate, and even across the zoom range (log space).
+      const next = Math.abs(left) < 1e-3 ? goal : d * Math.exp(left * (1 - Math.exp(-dt * 11)));
+      if (next === goal) goal = null;
+      camera.position.copy(controls.target).add(offset.multiplyScalar(next / d));
+    },
+  };
+}
+
+/**
+ * The smoothest way to look from one place to another (van Wijk & Nuij, 2003):
+ * back off until both are in view, cross, and close in, at a steady apparent
+ * speed. A straight line at constant closeness crossed 1.5 million km a hundred
+ * km from the target, all blur. `travel` is the distance between the two places,
+ * `d0` and `d1` the viewing distances. Returns the path's length — how much
+ * there is to see on the way, for timing it — and `at(t)`: how much of the
+ * travel is done, and how far back to stand.
+ */
+export function zoomPath(travel, d0, d1) {
+  const RHO = 1.25; // how readily it backs off
+  const zoomOnly = Math.log(d1 / d0);
+  if (travel < 1e-3 * Math.min(d0, d1)) {
+    return { length: Math.abs(zoomOnly) / RHO, at: (t) => ({ along: t, distance: d0 * Math.exp(zoomOnly * t) }) };
+  }
+  const r2 = RHO * RHO;
+  const b = (d, sign) => (d1 * d1 - d0 * d0 + sign * r2 * r2 * travel * travel) / (2 * d * r2 * travel);
+  const r0 = -Math.asinh(b(d0, 1));
+  const r1 = -Math.asinh(b(d1, -1));
+  const length = (r1 - r0) / RHO;
+  return {
+    length,
+    at: (t) => {
+      const s = RHO * length * t + r0;
+      return {
+        along: THREE.MathUtils.clamp(
+          (d0 * (Math.cosh(r0) * Math.tanh(s) - Math.sinh(r0))) / (r2 * travel), 0, 1),
+        distance: d0 * Math.cosh(r0) / Math.cosh(s),
+      };
+    },
+  };
+}
+
+/**
+ * Trades resolution for frame rate on machines that can't hold both. Judges by
+ * the median of a second's frames, so a hitch doesn't count, and asks twice
+ * before acting. If even the lowest setting gains nothing, the display or a
+ * battery saver is the limit, not the pixels: it goes back up and leaves things
+ * alone.
+ */
+export function createResolutionGovernor(max, apply) {
+  const MIN = Math.min(1, max);
+  let ratio = max;
+  let frames = [];
+  let slow = 0;
+  let before = null; // { ratio, ms } from before the last step
+  let settled = false;
+  return (ms) => {
+    if (settled || (ratio <= MIN && !before)) return;
+    if (ms > 250) { frames = []; return; } // tab was in the background
+    frames.push(ms);
+    if (frames.length < 60) return;
+    const median = frames.sort((a, b) => a - b)[30];
+    frames = [];
+    if (before) {
+      if (median > before.ms * 0.9) {
+        // Frames come in whole refreshes, so one step can save work and still
+        // miss the next one. Judge from the lowest setting before giving up.
+        if (ratio > MIN) ratio = MIN;
+        else { ratio = before.ratio; settled = true; }
+        apply(ratio);
+        return;
+      }
+      before = null;
+    }
+    slow = median > 21 ? slow + 1 : 0;
+    if (slow < 2) return;
+    slow = 0;
+    before = { ratio, ms: median };
+    ratio = Math.max(MIN, ratio * 0.8);
+    apply(ratio);
+  };
 }
 
 /* ------------------------------------------------------------------ *

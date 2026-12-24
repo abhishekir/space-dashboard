@@ -1,7 +1,8 @@
 import './styles.css';
-import { SpaceScene, BODIES, EARTH_MIN_PX } from './scene/SpaceScene.js';
+import { SpaceScene, BODIES, EARTH_MIN_PX, MOON_MIN_PX } from './scene/SpaceScene.js';
 import { RocketScene } from './scene/RocketScene.js';
 import { ORBIT_CRAFT_EXAGGERATION } from './scene/orbitModels.js';
+import { createResolutionGovernor } from './scene/common.js';
 
 /* ================================================================== *
  * Data
@@ -114,10 +115,14 @@ function renderFeed(container, items, emptyMessage) {
  * What the 3D view enlarges, for every telescope's location card (invariant 6).
  * Both figures come from the scene's own constants, so they can't drift.
  */
-const SCALE_NOTE = `In the 3D view Earth is drawn at true size, enlarged only when you zoom out so far that it `
-  + `would be under ${EARTH_MIN_PX * 2} pixels across. All seven telescopes are simplified models about `
+const SCALE_NOTE = `In the 3D view Earth and the Moon are drawn at true size, enlarged only when you zoom out so far `
+  + `that they would be under ${EARTH_MIN_PX * 2} and ${MOON_MIN_PX * 2} pixels across. All seven telescopes are models about `
   + `${nf(Math.round(ORBIT_CRAFT_EXAGGERATION / 1000) * 1000)}× life size, at one shared scale, so they are true to `
-  + `each other; from farther out a fixed-size marker shows where each is.`;
+  + `each other; from farther out a fixed-size marker shows where each is. The stars and the Milky Way are real and in `
+  + `their true places, brightened to show on a screen.`;
+
+/** For the two telescopes seen against Earth from close up (DETAIL_GLSL in common.js). */
+const NEAR_EARTH_NOTE = 'Earth is NASA imagery, not today\'s weather; detail finer than its 10 to 20 km pixels is generated.';
 
 /** Write a stat tile's value and sub line in place. */
 function setTile(tile, value, unit, sub) {
@@ -206,7 +211,7 @@ function renderJWST(tele, news) {
   document.getElementById('jwst-location-note').textContent =
     `Position from JPL Horizons (NAIF ${b.naifId}), ecliptic J2000, geocentric; the craft moves along that `
     + `ephemeris by the clock. ${SCALE_NOTE} Webb holds its required attitude, shield square-on to the Sun; `
-    + `the roll about that line is illustrative. Positions and paths are real.`;
+    + `the roll about that line is illustrative. Its mirror reflects the real sky, brightened. Positions and paths are real.`;
 
   kvRows(document.getElementById('jwst-mission'), [
     ['Status', 'Operational — science operations since July 2022'],
@@ -232,10 +237,9 @@ function renderRoman(tele, news) {
 
   const inCruise = b.phase === 'cruise';
   document.getElementById('roman-phase').textContent =
-    inCruise ? 'In cruise · en route to L2' : 'Operational · Sun–Earth L2 orbit';
+    inCruise ? 'In cruise · en route to L2' : 'At L2 · Sun–Earth L2 quasi-halo orbit';
 
-  // Cruise progress bar — the single most informative thing about Roman today,
-  // and it will visibly change every day until it arrives.
+  // Cruise progress bar, for snapshots from before Roman reached L2.
   if (inCruise) {
     const pct = Math.round((b.cruiseProgress ?? 0) * 100);
     const track = el('div', 'cruise-track');
@@ -297,12 +301,14 @@ function renderRoman(tele, news) {
   note.classList.toggle('is-warn', Boolean(b.arcClamped));
 
   kvRows(document.getElementById('roman-mission'), [
-    ['Status', inCruise ? 'Commissioning, in cruise to L2' : 'Operational'],
+    ['Status', inCruise ? 'Commissioning, in cruise to L2'
+      : 'In orbit at L2 since 8 December 2026 · NASA planned full science operations by 1 January 2027'],
     ['Objective', 'Dark energy, dark matter, exoplanet microlensing, infrared surveys'],
     ['Aperture', '2.4 m — Hubble-class mirror, ~100× Hubble\'s field of view'],
     ['Instruments', 'Wide Field Instrument · Coronagraph technology demonstration'],
     ['Wavelengths', '0.48 – 2.30 µm (blue through near-infrared)'],
-    ['Destination', 'Sun–Earth L2 halo orbit, ~3 month cruise'],
+    [inCruise ? 'Destination' : 'Orbit', inCruise ? 'Sun–Earth L2 halo orbit, ~3 month cruise'
+      : 'Sun–Earth L2 quasi-halo, reached with a 6-second burn after 100 days of cruise'],
     ['Launched', '30 August 2026 · Falcon Heavy from KSC LC-39A'],
     ['Planned life', '5 years primary; a precise September 2026 burn extended the propellant-limited lifetime'],
   ]);
@@ -388,7 +394,7 @@ const ORBITERS = {
       ['Servicing', 'Five Space Shuttle servicing missions, 1993 – 2009'],
       ['Launched', '24 April 1990 · Space Shuttle Discovery (STS-31)'],
     ],
-    attitude: 'Its solar arrays are turned to the Sun; where the telescope points is illustrative, since no public feed gives it.',
+    attitude: `Its solar arrays are turned to the Sun; where the telescope points is illustrative, since no public feed gives it. ${NEAR_EARTH_NOTE}`,
   },
   chandra: {
     title: 'Chandra X-ray Observatory',
@@ -441,7 +447,7 @@ const ORBITERS = {
       ['Sky coverage', 'The whole sky every ~3 hours in survey mode'],
       ['Launched', '11 June 2008 · Delta II from Cape Canaveral, as GLAST'],
     ],
-    attitude: 'The LAT is drawn pointing straight away from Earth, as in its survey mode; the rocking between orbits is not shown.',
+    attitude: `The LAT is drawn pointing straight away from Earth, as in its survey mode; the rocking between orbits is not shown. ${NEAR_EARTH_NOTE}`,
   },
 };
 const ORBIT_KEYS = Object.keys(ORBITERS);
@@ -763,7 +769,7 @@ function renderRocket(key, rocket, news) {
 function viewNote(key, mode) {
   const p = shipScene?.vehicleKey === key ? shipScene.profileInfo : null;
   if (mode === 'vehicle') {
-    return `${ROCKETS[key].model} The Earth behind it is scenery, `
+    return `${ROCKETS[key].model} The Earth behind it is scenery with its finest detail generated, `
       + (p?.noSite ? 'with no upcoming launch in the feed to turn it to — ' : 'turned to put the next launch site below — ')
       + 'not the vehicle\'s position.';
   }
@@ -861,6 +867,53 @@ let activeTab = 'jwst';
 let viewMode = 'vehicle';
 let stopCountdowns = [];
 
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Bring one of the two 3D canvases to the front, dissolving from the other. */
+let stageTimer = 0;
+function showStage(canvas) {
+  const other = canvas === canvasSpace ? canvasShip : canvasSpace;
+  if (!canvas.hidden && !canvas.classList.contains('is-under')) return;
+  clearTimeout(stageTimer);
+  canvas.hidden = false;
+  canvas.classList.remove('is-under');
+  other.classList.add('is-under'); // keeps its last frame while it is covered
+  if (reducedMotion) { other.hidden = true; return; }
+  canvas.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 450, easing: 'ease-in-out' });
+  stageTimer = setTimeout(() => { other.hidden = true; }, 500);
+}
+
+/** Swap what the rocket canvas shows behind a short dip to black, not a cut. */
+let dipTimer = 0;
+let dipSwaps = [];
+function dipRocket(swap) {
+  // Several within one dip (a tab, then a mode) all have to happen.
+  dipSwaps.push(swap);
+  const run = () => {
+    const swaps = dipSwaps;
+    dipSwaps = [];
+    for (const fn of swaps) fn();
+  };
+  clearTimeout(dipTimer);
+  if (reducedMotion || canvasShip.hidden || canvasShip.classList.contains('is-under')) { run(); return; }
+  canvasShip.classList.add('is-dipped');
+  dipTimer = setTimeout(() => {
+    run();
+    requestAnimationFrame(() => canvasShip.classList.remove('is-dipped'));
+  }, 170);
+}
+
+/** Tell the telescope scene what the page covers, so name tags keep clear. */
+function syncCovered() {
+  if (!space) return;
+  const rects = [document.getElementById('topbar'), ...tl.root.querySelectorAll('.tl-row, .tl-clock')]
+    .map((n) => n.getBoundingClientRect()).filter((r) => r.width);
+  const panel = document.querySelector('.panel.is-active .panel-inner')?.getBoundingClientRect();
+  // On a phone the panel scrolls below the canvas rather than beside it.
+  if (panel && window.innerWidth > 900) rects.push({ left: -1e4, right: panel.right, top: -1e4, bottom: 1e4 });
+  space.covered = rects;
+}
+
 /** Show the selected rocket in the shared 3D scene. */
 function showRocket(key) {
   if (!shipScene) return;
@@ -904,6 +957,7 @@ function setTimeLapse(on) {
   tickTimeLapse(true);
   tickOrbiters();
   tickL2Tiles();
+  syncCovered();
 }
 
 function durationText(ms) {
@@ -949,6 +1003,7 @@ function showTimeLapseFor(tab) {
   tl.root.hidden = !isSpace(tab);
   if (isSpace(tab)) tl.root.style.setProperty('--accent', `#${BODIES[tab].color.toString(16).padStart(6, '0')}`);
   syncAllButton();
+  syncCovered();
 }
 
 /** "All orbits" frames the whole neighbourhood; pressed again, back to the selected craft. */
@@ -980,14 +1035,15 @@ function selectTab(tab, { push = false } = {}) {
     p.classList.toggle('is-active', on);
     p.hidden = !on;
   }
+  // On a phone the whole page scrolls, so the next tab opened part-way down
+  // its cards with its 3D view out of sight.
+  if (window.innerWidth <= 900) window.scrollTo(0, 0);
 
   const rocket = isRocket(tab);
-  canvasSpace.hidden = rocket;
-  canvasShip.hidden = !rocket;
-
   if (rocket) {
     shipScene?.resize();
-    showRocket(tab);
+    // A telescope may have been picked by the time the dip is dark.
+    dipRocket(() => { if (isRocket(activeTab)) showRocket(activeTab); });
   } else {
     space?.resize();
     // The scene doesn't render behind a rocket tab, but a time-lapse clock
@@ -998,6 +1054,7 @@ function selectTab(tab, { push = false } = {}) {
     tickOrbiters();
     tickL2Tiles();
   }
+  showStage(rocket ? canvasShip : canvasSpace);
   showTimeLapseFor(tab);
   if (location.hash !== `#${tab}`) {
     history[push ? 'pushState' : 'replaceState'](null, '', `#${tab}`);
@@ -1020,8 +1077,15 @@ async function boot() {
   if (import.meta.env.DEV) window.__deepField = { space, shipScene };
 
   let last = performance.now();
+  // Not until the page has settled: loading is slow for reasons other than pixels.
+  const settledAt = last + 6000;
+  const governor = createResolutionGovernor(Math.min(window.devicePixelRatio, 2), (ratio) => {
+    space.setPixelRatio(ratio);
+    shipScene.setPixelRatio(ratio);
+  });
   const loop = (now) => {
     const dt = Math.min(0.05, (now - last) / 1000);
+    if (now > settledAt) governor(now - last);
     last = now;
     if (isRocket(activeTab)) shipScene.render(dt);
     else {
@@ -1073,6 +1137,15 @@ async function boot() {
     return startCountdown(key, rocket?.next?.net ?? null, rocket?.next?.status?.name);
   });
   if (isRocket(activeTab)) showRocket(activeTab);
+  syncCovered();
+  // Once the opening flight is over, get the rocket scene ready to show.
+  const idle = window.requestIdleCallback ?? ((fn) => setTimeout(fn, 60));
+  if (!isRocket(activeTab)) {
+    setTimeout(() => {
+      shipScene.prewarm(() => new Promise((done) => { idle(done); }))
+        .catch((err) => console.warn(`Rocket view not prepared ahead: ${err.message}`));
+    }, reducedMotion ? 500 : 4500);
+  }
 
   // Freshness indicator. The seeded snapshots ship with the repo; once CI runs,
   // generatedAt moves and `seeded` disappears.
@@ -1098,6 +1171,7 @@ const markTabOverflow = () => {
   tabRow.classList.toggle('is-overflowing', tabRow.scrollWidth - tabRow.scrollLeft > tabRow.clientWidth + 2);
 };
 window.addEventListener('resize', markTabOverflow);
+window.addEventListener('resize', () => syncCovered());
 tabRow.addEventListener('scroll', markTabOverflow, { passive: true });
 markTabOverflow();
 
@@ -1123,7 +1197,12 @@ document.getElementById('panels').addEventListener('click', (e) => {
   if (!btn) return;
   viewMode = btn.dataset.mode;
   for (const s of document.querySelectorAll('.seg')) s.classList.toggle('is-active', s.dataset.mode === viewMode);
-  shipScene?.setMode(viewMode);
+  dipRocket(() => shipScene?.setMode(viewMode));
+  // On a phone the cards scroll up over the 3D view, so the change just asked
+  // for happened behind them. Bring the view back.
+  if (window.innerWidth <= 900) {
+    window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
+  }
   for (const key of ROCKET_KEYS) $(key, 'view-note').textContent = viewNote(key, viewMode);
 });
 

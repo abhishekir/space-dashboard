@@ -162,19 +162,12 @@ Append to `.github/workflows/deploy.yml` after the wrangler step:
 This catches the failure mode above — it asserts data actually loaded, not just that files
 uploaded.
 
-### 5. Roman's phase transition — a real deadline
-Roman arrives at L2 around **late November 2026**. When it does:
-- `bodies.roman.phase` flips from `cruise` to `operational` (threshold: within 400,000 km of
-  L2, in `fetch-telescopes.mjs`).
-- The cruise progress bar is replaced by an "offset from L2" stat.
-- The eyebrow changes to "Operational · Sun–Earth L2 orbit".
-
-That logic is written but **has never run against arrival-phase data**. Worth forcing a test by
-temporarily raising the threshold and confirming the UI switches cleanly. Also: once Roman is
-station-keeping, its Horizons arc should stop being short-arc-clamped, and the warning note
-should disappear on its own — verify it does. (Before 2026-09-20 it could not have: the start
-clamp kept `arcClamped` true forever. Fixed, and covered by the `romanArrived` case in
-`npm run test:horizons`.)
+### 5. Roman's phase transition — DONE (2026-12-24)
+Roman reached its orbit with a 6-second burn on 8 December 2026
+([NASA](https://science.nasa.gov/blogs/roman/2026/12/11/nasas-roman-completes-orbital-insertion-burn-arrives-at-l2/)).
+The old test, "within 400,000 km of L2", would have flipped back and forth: a live fetch had Roman
+533,000 km from the point while in orbit. The phase now goes by that date. NASA expected full
+science operations by 1 January 2027: update Roman's status row once it announces them.
 
 ---
 
@@ -203,7 +196,7 @@ Do not re-derive these; they cost real API calls to establish.
 |---|---|
 | JWST NAIF id | `-170` (also `@jwst`, `500@-170`) |
 | Roman NAIF id | `-211`, alias "RST Nancy Grace" |
-| Sun / Moon ids | `10` / `301` |
+| Sun / Moon ids | `10` / `301` (Moon verified live 2026-12-24) |
 | Horizons default reference plane | **Ecliptic of J2000.0** |
 | Horizons geocentric center | `500@399` |
 | Roman ephemeris starts | `2026-Aug-30 11:59:09 TDB` (33 min after liftoff) |
@@ -292,6 +285,51 @@ Two reviews of abhishekir/space-dashboard#1; every finding fixed except where no
   default was Starbase's coordinates); removed objects and every texture slot are disposed.
   Not changed: Starship's base steel and tile textures are never drawn (only clones are),
   so they never reach the GPU.
+
+## 2026-12-24 — A real sky, NASA's Webb, and the Moon
+
+- **Sky.** The random stars and generated band are gone. `scripts/build-sky.mjs` turns Hipparcos
+  (25,493 stars to V 7.5) and NASA's Deep Star Maps 2020 into `public/sky/`, in ecliptic J2000,
+  and refuses to write if any of nine landmarks is out of place. In the flight profile the sky is
+  turned to the launch time; that rotation agrees with the subsolar point to 0.005° over a year.
+  The old twinkle went too: stars do not twinkle in space.
+- **Webb** is NASA's 3D Resources model, loaded after the page is up, with our own gold and foil
+  finishes. Its mirror reflects the real sky. The old model stands in until it arrives.
+- **The Moon** comes from Horizons `301`, 28 days back and 32 ahead at 12 h, which the page's
+  interpolation reproduces to 0.3 km. Position, phase and near side are real; libration is not
+  modelled. Older snapshots without it, the seed included, keep the "Moon's distance" ring.
+
+About 2.2 MB of new files, plus 0.25 MB for the model's decoder. Verified on live and seed data,
+with the files blocked, in the time-lapse, and with `npm run shots`, which now also fails if a sky,
+Moon or model file is missing. Not yet run in CI: the first Actions run should name the Moon in the
+step summary.
+
+Check before any commercial use: NASA states no restriction on Deep Star Maps, but its Milky Way
+layer is derived from ESA Gaia data, which at least one other project lists as CC BY-NC 3.0 IGO.
+
+## 2026-12-24 — Quality pass before publishing
+
+Measured at 1512×900 at 2x on an M5 Pro, in Chromium. Every view already held 60 fps; the stutters
+were the problem.
+
+| | Before | After |
+|---|---|---|
+| Longest freeze while loading | 333 ms | 100–117 ms, in the first half-second |
+| First rocket tab | 217 ms | 33 ms |
+
+- **Navigation**: eased wheel zoom, flights that back off, cross and close in, a dissolve between
+  the two scenes, and a resolution governor for slower machines.
+- **Views**: low-orbit close-ups look toward the horizon; the opening side is the one with the
+  Milky Way behind; All orbits is fitted to the paths, from the angle that opens them widest.
+- **Fixed**: Roman's status; the Starship tab cut off at 1440px; Hubble's and Chandra's doors
+  floating off their tubes; the launch-site tag showing through the far side of the globe; Webb
+  black after a lost graphics context; phones opening a tab part-way down its cards; a woven
+  grain in the faint sky; unreadable clock and credits over a sunlit Earth.
+
+Tried on purpose: fast tab switching, wheel and drag during a flight, both zoom limits, resizing
+across 900px, Back/Forward and deep links, touch, the time-lapse across tabs, seed data, missing
+files. **Not tested: Safari, Firefox, a real phone, or a slow GPU** — the governor was checked by
+simulation.
 
 ## Open decisions for the user
 

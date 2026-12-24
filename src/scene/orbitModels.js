@@ -44,6 +44,20 @@ function wing(root, side, length, width, mat, frame) {
   return g;
 }
 
+/**
+ * An aperture door: a disc hung by its rim, so turning the group about Z swings
+ * it on its hinge. Shut, it stands across the tube (normal +X), reaching from
+ * the hinge toward +Y. Placed by its centre instead, both doors floated free of
+ * the rim they are hinged to.
+ */
+function lid(radius, material) {
+  const g = new THREE.Group();
+  const disc = new THREE.Mesh(along(new THREE.CylinderGeometry(radius, radius, 0.07, 48)), material);
+  disc.position.y = radius;
+  g.add(disc);
+  return g;
+}
+
 /* ------------------------------------------------------------------ *
  * Hubble
  * ------------------------------------------------------------------ */
@@ -80,10 +94,10 @@ export function createHubble() {
   g.add(collar);
 
   // Aperture door, hinged on the rim and swung open.
-  const door = new THREE.Mesh(new THREE.CircleGeometry(1.6, 40).rotateY(Math.PI / 2), foil.clone());
-  door.material.side = THREE.DoubleSide;
-  door.position.set(13.2 + 1.2, 0, 1.55 + 0.9);
-  door.rotation.y = -0.95;
+  const door = lid(1.6, foil);
+  door.position.set(13.2, 0, 1.55);
+  door.rotation.set(-Math.PI / 2, 0, 0); // hinge line across the rim
+  door.rotateZ(-1.9);
   g.add(door);
 
   // Solar arrays on masts at the equipment section, cells to −Y.
@@ -145,10 +159,9 @@ export function createChandra() {
   const mirror = new THREE.Mesh(along(new THREE.CylinderGeometry(0.6, 0.6, 0.3, 32)), std({ color: 0xdfe6ee, metalness: 1, roughness: 0.15 }));
   mirror.position.x = 11.3;
   g.add(mirror);
-  const door = new THREE.Mesh(new THREE.CircleGeometry(1.45, 32).rotateY(Math.PI / 2), white.clone());
-  door.material.side = THREE.DoubleSide;
-  door.position.set(13.8 + 0.6, 1.45 + 0.6, 0);
-  door.rotation.z = 0.8;
+  const door = lid(1.45, white);
+  door.position.set(13.8, -1.45, 0);
+  door.rotation.z = -1.9;
   g.add(door);
 
   // Solar arrays: two wings off the spacecraft module, 19.5 m tip to tip.

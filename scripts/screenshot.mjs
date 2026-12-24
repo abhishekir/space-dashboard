@@ -124,7 +124,13 @@ async function main() {
   const pageErrors = [];
   const consoleErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.stack ?? String(e)));
-  page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+  // A missing sky, Moon or model file degrades to a plainer view and a warning.
+  // Right for a visitor, but here it means the deploy is incomplete.
+  const missingAssets = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') consoleErrors.push(m.text());
+    else if (m.type() === 'warning' && /failed to load/i.test(m.text())) missingAssets.push(m.text());
+  });
 
   console.log(`→ ${target}`);
   await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 30000 });
@@ -208,6 +214,8 @@ async function main() {
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   if (overflow > 2) failures.push(`horizontal overflow at 414px: ${overflow}px`);
+
+  for (const a of missingAssets) failures.push(a);
 
   await browser.close();
   stop();
