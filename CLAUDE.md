@@ -39,10 +39,11 @@ Do not undo these without a deliberate reason. Each exists because the alternati
    those. Horizons has no CORS headers, LL2 has CORS disabled *and* a 15 req/hour per-IP cap.
    Moving a fetch into the client breaks the site for everyone at once.
 
-2. **Cloudflare Pages stays a Direct Upload project, not Git-connected.** The free plan allows
-   500 *Cloudflare-run* builds/month; the 30-minute refresh is ~1,440 deploys/month. Building in
-   Actions and uploading `dist/` sidesteps the quota entirely. Connecting the repo to Pages in
-   the dashboard silently re-enables the cap and the site stops updating partway through a month.
+2. **The site is built and published by the workflow.** GitHub Pages' source stays "GitHub
+   Actions" (Settings → Pages): the snapshots are never committed, so "Deploy from a branch" would
+   publish a repository, not the site. It is served from `/space-dashboard/`, so **no address in the
+   page starts with `/`** — `'data/…'`, not `'/data/…'`, with `base: './'` in `vite.config.js`.
+   `npm run shots` serves `dist/` from that folder and fails on one that does.
 
 3. **One reference frame everywhere: Ecliptic of J2000.0, geocentric (`CENTER=500@399`).**
    Spacecraft, Sun and the derived L2 point all come from Horizons in that frame. Mixing in an
@@ -181,7 +182,8 @@ Do not undo these without a deliberate reason. Each exists because the alternati
   the history or with a flown status, or the countdown shows a launch that has happened.
 - LL2 fills unassigned boosters and landings with placeholders ("Unknown FH", "Unknown (N/A)");
   the fetcher and UI treat those as not-yet-assigned.
-- Budget: 4 requests per run, 8/hour at the 30-minute schedule. Iterate with `LL2_DEV=1`.
+- Budget: 4 requests per run, at most 8/hour on the 30-minute schedule (GitHub really runs it about
+  every 6.5 hours). Iterate with `LL2_DEV=1`.
 
 **Three.js**
 - `THREE.Line` ignores `linewidth` on nearly every platform (ANGLE/D3D clamps to 1px).
@@ -250,9 +252,9 @@ Do not undo these without a deliberate reason. Each exists because the alternati
   where still comes from them, and mipmaps average it to nothing from farther out.
 - **`space.covered` holds the page furniture's rectangles**, so name tags keep clear of it. Update
   it (`syncCovered` in `main.js`) if you move the controls or the panel.
-- **Cloudflare Pages answers a missing file with `index.html` and a 200**, there being no
-  `404.html`. Anything parsed as raw bytes must check what it got: the home page made a sky of
-  1,600 false stars.
+- **Some hosts answer a missing file with `index.html` and a 200** (Cloudflare Pages without a
+  `404.html`, Vite's dev server; GitHub Pages sends a real 404). Anything parsed as raw bytes must
+  check what it got: the home page made a sky of 1,600 false stars.
 - **A sky, Moon or Webb file that fails to load warns and degrades** — no stars, a grey Moon, the
   simple Webb — and never falls back to invented stars. `npm run shots` fails on those warnings,
   since in a deploy they mean a missing file.

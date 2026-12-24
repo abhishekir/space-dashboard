@@ -14,8 +14,8 @@ const DEG = Math.PI / 180;
  * Sun–Earth line where it really does.
  * ------------------------------------------------------------------ */
 
-const STARS_URL = '/sky/stars.bin';
-const MILKY_WAY_URL = '/sky/milkyway.jpg';
+const STARS_URL = 'sky/stars.bin';
+const MILKY_WAY_URL = 'sky/milkyway.jpg';
 
 /**
  * Colour of a star from its B−V index: effective temperature (Ballesteros

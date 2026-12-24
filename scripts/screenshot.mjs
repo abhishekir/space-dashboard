@@ -44,6 +44,9 @@ const MIME = {
   '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png',
 };
 
+/** The site lives in a folder on GitHub Pages, so it is tested in one: an address starting with "/" fails here. */
+const BASE = '/space-dashboard/';
+
 /** Serve ./dist so the built bundle is tested, not the dev server's transforms. */
 async function serveDist() {
   const dist = join(ROOT, 'dist');
@@ -56,7 +59,8 @@ async function serveDist() {
   const server = createServer(async (req, res) => {
     try {
       let p = decodeURIComponent(req.url.split('?')[0]);
-      if (p === '/') p = '/index.html';
+      if (!p.startsWith(BASE)) throw new Error('outside the site');
+      p = p.slice(BASE.length) || 'index.html';
       const file = join(dist, normalize(p).replace(/^(\.\.[/\\])+/, ''));
       const buf = await readFile(file);
       res.writeHead(200, { 'Content-Type': MIME[extname(file)] ?? 'application/octet-stream' });
@@ -67,7 +71,7 @@ async function serveDist() {
     }
   });
   await new Promise((r) => server.listen(PORT, r));
-  return { url: `http://localhost:${PORT}/`, close: () => server.close() };
+  return { url: `http://localhost:${PORT}${BASE}`, close: () => server.close() };
 }
 
 /**

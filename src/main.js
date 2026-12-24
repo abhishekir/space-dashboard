@@ -1124,9 +1124,9 @@ async function boot() {
   requestAnimationFrame(loop);
 
   const [tele, sx, news] = await Promise.all([
-    loadJSON('/data/telescopes.json', null),
-    loadJSON('/data/spacex.json', null),
-    loadJSON('/data/news.json', { feeds: {} }),
+    loadJSON('data/telescopes.json', null),
+    loadJSON('data/spacex.json', null),
+    loadJSON('data/news.json', { feeds: {} }),
   ]);
   spacex = sx;
 

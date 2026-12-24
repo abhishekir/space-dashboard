@@ -19,7 +19,7 @@ import { crinkleNormalMap, finishes as craftFinishes } from './craftKit.js';
  * comes from the file's material names, how shiny each is was picked to look
  * like photographs of the flight hardware.
  */
-const MODEL_URL = '/models/jwst.glb';
+const MODEL_URL = 'models/jwst.glb';
 
 /** UVs laid flat over the shield, one tile every `across` by `along` metres. */
 function planarUVs(geometry, [across, along]) {

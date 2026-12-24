@@ -27,7 +27,7 @@ A complete, building, rendering dashboard:
   trajectories, plus a second scene for Starship (procedural vehicle model + orbital ground
   track), bloom post-processing, procedural Earth and starfield.
 - Three fetchers writing static JSON snapshots, and a GitHub Actions workflow that fetches,
-  builds and deploys to Cloudflare Pages every 30 minutes.
+  builds and deploys to GitHub Pages on a schedule.
 - Seeded data captured live on 2026-09-20 so the scene renders correctly on a fresh clone with
   no network.
 - A headless smoke test (`npm run shots`) that screenshots every tab at two breakpoints and
@@ -52,8 +52,8 @@ A complete, building, rendering dashboard:
 | `fetch-starship.mjs` against live LL2 | **Verified live** | same run, production endpoint, no key |
 | `fetch-news.mjs` against live SNAPI | **Verified live** | same run, all three feeds populated |
 | JWST arc point count and loop closure | **Verified live** | 79 points, 92k km gap over a 2,686k km span |
-| **GitHub Actions workflow** | **Verified** | runs green end to end, deploy correctly skipped |
-| **Cloudflare deploy** | ❌ **never run** | project not created yet |
+| **GitHub Actions workflow** | **Verified** | runs green end to end |
+| **GitHub Pages deploy** | set up 2026-12-24 | check with `npm run smoke https://abhishekir.github.io/space-dashboard/` |
 
 The parsing logic was written against real captured responses and the field paths are
 confirmed, so the risk is in **execution paths** — network handling, error branches, the
@@ -130,14 +130,14 @@ matters and it works, so this is a convenience for local iteration, not a gap.
 **A fetcher failing does not fail the run** — `continue-on-error` is deliberate. Check the
 step summary, which now reports what each snapshot actually contains, not just step outcomes.
 
-### 2. Deploy
+### 2. Deploy — DONE (2026-12-24)
 *2026-10-02:* the SpaceX fetcher (`fetch-spacex.mjs`, replacing `fetch-starship.mjs`) now makes
 4 LL2 requests per run, 8/hour — still under the unauthenticated cap, but shared runner IPs make
 `LL2_API_KEY` close to required now rather than nice-to-have.
 
-Follow `README.md` § Setup. Needs: a GitHub repo, `npx wrangler pages project create` as
-**Direct Upload**, and the `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` secrets. Add
-`LL2_API_KEY` too — GitHub runners share IPs and 15 req/hour is shared across them.
+The site is at https://abhishekir.github.io/space-dashboard/, published by the workflow. It was
+planned for Cloudflare Pages, but that needed an account, and `space-dashboard.pages.dev` is someone
+else's. Still to add: `LL2_API_KEY` — GitHub runners share IPs and 15 req/hour is shared across them.
 
 ### 3. Watch the first scheduled run
 The workflow's per-step `continue-on-error` means a fetcher can fail without failing the
@@ -154,10 +154,11 @@ place on the first run, flagging `⚠️ SEED DATA, fetcher did not run` when Ho
 So: read the snapshot table, not just the outcome list.
 
 ### 4. Add the post-deploy smoke test
-Append to `.github/workflows/deploy.yml` after the wrangler step:
+Append to `.github/workflows/deploy.yml` as a job that `needs: deploy`, after checkout, Node setup
+and `npm ci`:
 ```yaml
       - run: npx playwright install --with-deps chromium
-      - run: npm run smoke https://space-dashboard.pages.dev
+      - run: npm run smoke https://abhishekir.github.io/space-dashboard/
 ```
 This catches the failure mode above — it asserts data actually loaded, not just that files
 uploaded.
@@ -216,7 +217,7 @@ Do not re-derive these; they cost real API calls to establish.
 | LL2 `__in` filters | **silently ignored** — returns every provider; never use |
 | Starbase Pad 2 | 25.99677 N, -97.15799 W (from LL2) |
 | LL2 rate limit | 15 req/hr unauthenticated, 30 with free key, **CORS disabled** |
-| Cloudflare Pages free builds | 500/month — Git-connected builds only, not Direct Upload |
+| GitHub Pages | 1 GB site, 100 GB/month traffic (soft); its 10 builds/hour don't apply to a custom workflow; no online shops or businesses |
 | Workers Free CPU | 10 ms/invocation — too tight to parse Horizons in a Worker, which is why this uses Actions |
 
 As of the 2026-09-20 snapshot: JWST 1.2166M km from Earth (422k km from L2), Roman 1.2265M km
@@ -357,9 +358,11 @@ Still 60 fps on an M5 Pro in Chromium; the models add one 67 ms frame after the 
 
 ## Open decisions for the user
 
-1. **Refresh cadence.** Currently 30 minutes. Hourly halves the deploy count if that ever
-   matters. Neither is constrained by the Pages build quota under Direct Upload.
-2. **Custom domain.** The site will land on `*.pages.dev` by default.
+1. **Refresh cadence.** The schedule asks for every 30 minutes; GitHub ran it about every 6.5 hours
+   (median of 60 runs, 17 November to 24 December 2026). Anything steadier needs something outside
+   GitHub to start the workflow.
+2. **Custom domain.** The site is at `abhishekir.github.io/space-dashboard/`. GitHub Pages takes a
+   custom domain for free, and nothing in the code would need to change.
 3. **Committing data snapshots to git.** Currently not committed — deploys are built from a
    fresh fetch each run. Committing them enables the "what changed" narrative and gives a
    history to diff, at the cost of ~200 KB per commit, 48 times a day.

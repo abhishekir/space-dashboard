@@ -98,9 +98,9 @@ function loadEarthTextures(maxAniso = 1) {
     return t;
   };
   earthTextures = {
-    day: load('/textures/earth-day.jpg', true),
-    night: load('/textures/earth-night.jpg', true),
-    clouds: load('/textures/earth-clouds.jpg', false),
+    day: load('textures/earth-day.jpg', true),
+    night: load('textures/earth-night.jpg', true),
+    clouds: load('textures/earth-clouds.jpg', false),
     ready,
   };
   return earthTextures;
@@ -390,7 +390,7 @@ export function createEarth(radius = 1, { atmosphere = 1.22, clouds = true, maxA
  */
 export function createMoon(radius = 1, { maxAniso = 1 } = {}) {
   const ready = { value: 0 };
-  const map = loadMap('/textures/moon.jpg', { anisotropy: maxAniso });
+  const map = loadMap('textures/moon.jpg', { anisotropy: maxAniso });
   map.userData.loaded.then(() => { ready.value = 1; }, () => console.warn('Moon texture failed to load'));
   const moon = new THREE.Mesh(
     new THREE.SphereGeometry(radius, 96, 64).rotateX(Math.PI / 2),

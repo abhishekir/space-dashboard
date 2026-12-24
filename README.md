@@ -37,57 +37,34 @@ This is not a stylistic preference — every upstream source forbids the alterna
 | Launch Library 2 | CORS disabled, **and** 15 requests/hour per IP (30 with a free key). A few dozen visitors would exhaust the quota. |
 | Spaceflight News API | CORS works, but there's no reason for every visitor to re-fetch the same articles. |
 
-So: a GitHub Actions job runs every 30 minutes, writes `public/data/*.json`, builds, and
-uploads the result to Cloudflare Pages. The page loads those three JSON files plus the images,
+So: a GitHub Actions job runs on a schedule, writes `public/data/*.json`, builds, and
+publishes the result to GitHub Pages. The page loads those three JSON files plus the images,
 star catalogue and Webb model that ship with the site, and calls nobody else.
 
-### Why Direct Upload rather than Git-connected Pages
+### Why the site is built in Actions
 
-Cloudflare Pages' free plan allows **500 Cloudflare-run builds per month**. Refreshing every
-30 minutes is ~1,440 deploys/month, which would blow through that in about ten days.
-
-This project therefore keeps the Pages project **unconnected to Git** and builds inside
-GitHub Actions, pushing the finished `dist/` with `wrangler pages deploy`. Cloudflare's build
-system is never invoked, so the 500-build quota is never touched. Actions' free tier for
-public repositories is unlimited minutes.
+The snapshots are fetched during the run and never committed, so the build has to happen in the
+same run. GitHub Pages is set to publish what the workflow uploads, not a branch of the
+repository. Pages and Actions are both free for public repositories; Pages has a soft limit of
+100 GB of traffic a month, roughly 14,000 first visits.
 
 ---
 
 ## Setup
 
-### 1. Push to GitHub
+The site is live at **https://abhishekir.github.io/space-dashboard/**. To run a copy of your own:
 
-```bash
-git init && git add -A && git commit -m "Initial commit"
-git branch -M main
-git remote add origin git@github.com:<you>/space-dashboard.git
-git push -u origin main
-```
+1. Push the repository to GitHub, with `main` as the default branch.
+2. In **Settings → Pages**, set the source to **GitHub Actions**. Don't choose "Deploy from a
+   branch": that publishes the repository's files, not the built site.
+3. Optionally, in **Settings → Secrets and variables → Actions**, add `LL2_API_KEY`, free from
+   [thespacedevs.com](https://thespacedevs.com/llapi). It raises the Launch Library limit from 15 to
+   30 requests/hour, which helps because GitHub's runners share IPs.
+4. Push to `main`, or use **Actions → Refresh data and deploy → Run workflow**. After that it runs
+   on the schedule below.
 
-### 2. Create the Cloudflare Pages project (Direct Upload)
-
-```bash
-npx wrangler login
-npx wrangler pages project create space-dashboard --production-branch main
-```
-
-When prompted, choose **Direct Upload**. Do *not* connect it to your Git repository — that
-re-enables Cloudflare-run builds and the 500/month cap.
-
-### 3. Add repository secrets
-
-In **Settings → Secrets and variables → Actions**:
-
-| Secret | Where to get it | Required |
-|---|---|---|
-| `CLOUDFLARE_API_TOKEN` | Cloudflare dashboard → My Profile → API Tokens → Create Token → *Edit Cloudflare Workers* template (or a custom token with `Account / Cloudflare Pages / Edit`) | yes |
-| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare dashboard → Workers & Pages → right sidebar | yes |
-| `LL2_API_KEY` | free from [thespacedevs.com](https://thespacedevs.com/llapi) | no — raises the LL2 limit from 15 to 30 req/hour, worth adding since GitHub runners share IPs |
-
-### 4. Run it
-
-Push to `main`, or use **Actions → Refresh data and deploy → Run workflow**. After that it
-runs itself every 30 minutes.
+Every address in the page is relative to the page itself, so the site works in a folder like
+`/space-dashboard/` and at the root of a domain alike.
 
 ---
 
@@ -190,7 +167,7 @@ The UI states the exaggeration factor on the location cards.
 ## Project layout
 
 ```
-.github/workflows/deploy.yml   fetch → build → wrangler deploy, every 30 min
+.github/workflows/deploy.yml   fetch → build → GitHub Pages, on a schedule
 scripts/
   lib/horizons.mjs             JPL Horizons client; coverage-window clamping lives here
   lib/tle.mjs                  CelesTrak elements + SGP4, TEME → ecliptic J2000 (Fermi)
@@ -249,9 +226,11 @@ The cadence is one line in `.github/workflows/deploy.yml`:
 - cron: '0 * * * *'       # hourly
 ```
 
-GitHub's scheduler is best-effort and can lag several minutes under load. That's irrelevant
-for orbital mechanics and fine for a launch countdown, which is computed client-side from the
-target timestamp and ticks every second regardless of when data last refreshed.
+That is what we ask for. GitHub's scheduler is best-effort: over 60 runs between 17 November and
+24 December 2026 it ran about every 6.5 hours, and once not for 19 days. Spacecraft positions don't
+suffer, since 16 days are fetched ahead, and a countdown ticks from its target time in the browser.
+A launch that is rescheduled, or a new article, can take that long to appear; the page says how old
+its data is. GitHub also switches scheduled runs off after 60 days without activity in the repository.
 
 ## Licence and attribution
 

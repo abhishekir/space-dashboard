@@ -2,22 +2,16 @@ name: Refresh data and deploy
 
 # THE KEY ARCHITECTURAL POINT
 # ---------------------------
-# Cloudflare Pages' free plan allows 500 *Cloudflare-run Git builds* per month.
-# Refreshing every 30 minutes would be ~1,440 — far over.
-#
-# So this project does NOT connect the Pages project to Git. Instead this
-# workflow does the build itself and pushes the finished `dist/` up with
-# `wrangler pages deploy` (a Direct Upload). Cloudflare's build system is never
-# invoked, so the 500-build quota is never touched.
-#
-# Create the Pages project once as a Direct Upload project:
-#   npx wrangler pages project create space-dashboard --production-branch main
+# The data is fetched here and never committed, so the site has to be built here
+# too. GitHub Pages must therefore stay on "GitHub Actions" as its source
+# (Settings → Pages). Set to "Deploy from a branch" it would publish the
+# repository's own files, which are not the site.
 
 on:
   schedule:
-    # Every 30 minutes. GitHub's scheduler is best-effort and can lag by several
-    # minutes under load; that is fine for orbital data that moves slowly.
-    # Dial this to '0 * * * *' for hourly if you want fewer deploys.
+    # Every 30 minutes is what we ask for, not what we get: from 17 November to
+    # 24 December 2026 GitHub ran this about every 6.5 hours. Positions don't
+    # suffer (16 days are fetched ahead); launch times and news are that old.
     - cron: '*/30 * * * *'
   push:
     branches: [main]
@@ -27,8 +21,11 @@ concurrency:
   group: deploy
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
-  build-and-deploy:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -98,31 +95,23 @@ jobs:
 
       - run: npm run build
 
-      # The schedule runs on the default branch from the moment this file lands
-      # there, which is well before the Pages project and its secrets exist.
-      # Without this gate every run would go red on the deploy step and the
-      # genuine signal — whether the three fetchers worked — would be buried
-      # under a standing failure. Read through env rather than inlined into the
-      # script so the values are never part of the command text.
-      - name: Check for Cloudflare credentials
-        id: cf
-        env:
-          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          if [ -n "$TOKEN" ] && [ -n "$ACCOUNT" ]; then
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "**Deploy skipped** — Cloudflare secrets are not set yet." >> "$GITHUB_STEP_SUMMARY"
-            echo "Data was still refreshed and the build still ran." >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      - name: Deploy to Cloudflare Pages (Direct Upload)
-        if: steps.cf.outputs.configured == 'true'
-        uses: cloudflare/wrangler-action@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy dist --project-name=space-dashboard --branch=main
+          path: dist
+
+  # On its own, so that only this job may publish: the one above runs packages
+  # from npm.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

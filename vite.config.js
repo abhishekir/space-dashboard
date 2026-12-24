@@ -1,6 +1,9 @@
 import { defineConfig } from 'vite';
 
 export default defineConfig({
+  // Addresses relative to the page: GitHub Pages serves the site from
+  // /space-dashboard/, a domain of its own would serve it from /.
+  base: './',
   build: {
     outDir: 'dist',
     target: 'es2022',
