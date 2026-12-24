@@ -49,6 +49,11 @@ jobs:
       - name: Test ephemeris interpolation
         run: npm run test:track
 
+      # Offline guard on the news fetch staying under its server's rate limit,
+      # and on what it keeps when it is refused all the same.
+      - name: Test news fetch
+        run: npm run test:news
+
       # Each fetcher is allowed to fail without sinking the deploy: if Horizons
       # is down we still want the site up with the last-good seeded data rather
       # than no site at all. `continue-on-error` + a summary step makes a partial

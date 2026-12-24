@@ -11,6 +11,7 @@
     "seed": "node scripts/make-seed.mjs",
     "test:horizons": "node scripts/test-horizons.mjs",
     "test:track": "node scripts/test-track.mjs",
+    "test:news": "node scripts/test-news.mjs",
     "check:tle": "node scripts/check-tle-frame.mjs",
     "summarize": "node scripts/summarize-data.mjs",
     "fetch:telescopes": "node scripts/fetch-telescopes.mjs",

@@ -21,6 +21,7 @@ npm run fetch:all      # refresh all three data snapshots
 npm run seed           # regenerate the committed seed snapshot
 npm run test:horizons  # offline test of the Horizons coverage-window clamp
 npm run test:track     # offline test of the page's interpolation between ephemeris samples
+npm run test:news      # offline test of the news fetch: pacing, retries, what it keeps
 npm run check:tle      # live: Fermi's TLE→ecliptic conversion vs Horizons, via Hubble
 ```
 
@@ -184,6 +185,14 @@ Do not undo these without a deliberate reason. Each exists because the alternati
   the fetcher and UI treat those as not-yet-assigned.
 - Budget: 4 requests per run, at most 8/hour on the 30-minute schedule (GitHub really runs it about
   every 6.5 hours). Iterate with `LL2_DEV=1`.
+
+**Spaceflight News API**
+- **It allows 5 requests a second per address** (in its source, not its docs). The fetcher needs 16,
+  so `scripts/lib/news.mjs` sends them one at a time, 0.4 s apart, and retries. Sent at once, 7 of 9
+  runs were refused and got no news.
+- **In Actions the file on disk is always the committed seed**, so a failed fetch used to publish that.
+  A news feed that fails is now kept from what the live site shows, dated in `kept`. The telescope
+  and launch fetchers still fall back to their seeds.
 
 **Three.js**
 - `THREE.Line` ignores `linewidth` on nearly every platform (ANGLE/D3D clamps to 1px).

@@ -119,6 +119,8 @@ if (news) {
   say();
   say(`- articles per feed: ${counts || 'none'}`);
   if (empty.length) say(`- ⚠️ empty feeds: ${empty.join(', ')}`);
+  const kept = Object.entries(news.kept ?? {}).map(([k, t]) => `${k} (${ageOf(t)})`);
+  if (kept.length) say(`- ⚠️ not refreshed, kept from an earlier run: ${kept.join(', ')}`);
   const newest = Object.values(feeds).flat()
     .sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt))[0];
   if (newest) say(`- newest: "${newest.title}" (${newest.newsSite}, ${newest.publishedAt?.slice(0, 10)})`);

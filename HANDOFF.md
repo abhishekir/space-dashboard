@@ -53,7 +53,7 @@ A complete, building, rendering dashboard:
 | `fetch-news.mjs` against live SNAPI | **Verified live** | same run, all three feeds populated |
 | JWST arc point count and loop closure | **Verified live** | 79 points, 92k km gap over a 2,686k km span |
 | **GitHub Actions workflow** | **Verified** | runs green end to end |
-| **GitHub Pages deploy** | set up 2026-12-24 | check with `npm run smoke https://abhishekir.github.io/space-dashboard/` |
+| **GitHub Pages deploy** | **Verified live** 2026-12-24 | passes `npm run smoke https://abhishekir.github.io/space-dashboard/` |
 
 The parsing logic was written against real captured responses and the field paths are
 confirmed, so the risk is in **execution paths** — network handling, error branches, the

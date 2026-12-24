@@ -6,78 +6,45 @@
  * We still fetch this server-side so every panel on the page reads from one
  * static snapshot and the site works with zero upstream calls at view time.
  */
-import { writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fetchFeeds, mergeNews, newer } from './lib/news.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = resolve(ROOT, 'public/data/news.json');
 
-const BASE = 'https://api.spaceflightnewsapi.net/v4';
-
-const FEEDS = {
-  jwst: ['James Webb', 'JWST'],
-  roman: ['Nancy Grace Roman', 'Roman Space Telescope'],
-  euclid: ['Euclid telescope', 'Euclid ESA'],
-  hubble: ['Hubble'],
-  chandra: ['Chandra X-ray', 'Chandra Observatory'],
-  tess: ['TESS', 'Transiting Exoplanet Survey Satellite'],
-  fermi: ['Fermi Gamma-ray', 'Fermi telescope'],
-  falcon9: ['Falcon 9'],
-  falconheavy: ['Falcon Heavy'],
-  starship: ['Starship'],
-};
-
 /**
- * SNAPI's search matches word prefixes, so "TESS" also returns "Tessera" and
- * friends. A feed listed here keeps only articles whose title or summary
- * matches its pattern as a whole word.
+ * What to fall back on. In Actions the file on disk is always the committed
+ * seed, weeks old, so ask the live site what it is showing.
  */
-const MUST_MATCH = {
-  tess: /\bTESS\b|Transiting Exoplanet Survey/,
-};
-
-async function search(term, limit = 8) {
-  const url = `${BASE}/articles/?search=${encodeURIComponent(term)}&limit=${limit}&ordering=-published_at`;
-  const res = await fetch(url, { headers: { Accept: 'application/json' } });
-  if (!res.ok) throw new Error(`SNAPI HTTP ${res.status} for "${term}"`);
-  const json = await res.json();
-  return json.results ?? [];
-}
-
-function shape(a) {
-  return {
-    id: a.id,
-    title: a.title,
-    url: a.url,
-    imageUrl: a.image_url ?? null,
-    newsSite: a.news_site,
-    summary: a.summary ?? '',
-    publishedAt: a.published_at,
-  };
+async function lastSnapshot() {
+  const seed = await readFile(OUT, 'utf8').then(JSON.parse).catch(() => null);
+  if (!process.env.GITHUB_REPOSITORY) return seed;
+  const [owner, repo] = process.env.GITHUB_REPOSITORY.split('/');
+  const url = `https://${owner}.github.io/${repo}/data/news.json`;
+  const live = await fetch(url, { signal: AbortSignal.timeout(20_000) })
+    .then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (!live) console.warn(`  nothing usable at ${url}`);
+  return newer(live, seed);
 }
 
 async function main() {
-  const out = {};
-  for (const [key, terms] of Object.entries(FEEDS)) {
-    const batches = await Promise.all(terms.map((t) => search(t)));
-    const seen = new Set();
-    out[key] = batches
-      .flat()
-      .map(shape)
-      .filter((a) => (seen.has(a.id) ? false : seen.add(a.id)))
-      .filter((a) => !MUST_MATCH[key] || MUST_MATCH[key].test(`${a.title} ${a.summary}`))
-      .sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt))
-      .slice(0, 10);
+  const result = await fetchFeeds();
+  const failed = Object.entries(result.failed);
+  for (const [key, why] of failed) console.warn(`  ${key}: ${why}`);
+
+  const payload = mergeNews(result, failed.length ? await lastSnapshot() : null);
+  if (payload) {
+    await mkdir(dirname(OUT), { recursive: true });
+    await writeFile(OUT, JSON.stringify(payload, null, 2));
   }
+  // Nothing new at all: the last snapshot is in place, but the run should say so.
+  if (!Object.keys(result.feeds).length) throw new Error(`no feed answered; ${payload ? `kept ${payload.generatedAt}` : 'nothing to keep'}`);
 
-  const payload = { generatedAt: new Date().toISOString(), source: BASE, feeds: out };
-
-  await mkdir(dirname(OUT), { recursive: true });
-  await writeFile(OUT, JSON.stringify(payload, null, 2));
   console.log(
     'news.json written — ' +
-    Object.entries(out).map(([k, v]) => `${k}:${v.length}`).join(' '),
+    Object.entries(payload.feeds).map(([k, v]) => `${k}:${v.length}${payload.kept && k in payload.kept ? ' (kept)' : ''}`).join(' '),
   );
 }
 
