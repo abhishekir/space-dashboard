@@ -4,10 +4,10 @@
  * all (lookup for "fermi" finds only an asteroid), so its position comes from
  * the US Space Force elements CelesTrak republishes, propagated with SGP4.
  *
- * Runs in CI only, like the Horizons client (invariant 1). CelesTrak asks
- * automated clients not to poll more than every couple of hours per object;
- * one request per 30-minute run is within that, and the elements themselves
- * only change a few times a day.
+ * Runs in CI only, like the Horizons client (invariant 1). CelesTrak updates
+ * every two hours, gives each update once per address, and firewalls clients
+ * that keep asking. Refreshes are 30 minutes apart, so the elements travel in
+ * the snapshot and are used again until they are two hours old (`heldElements`).
  *
  * FRAME. SGP4 returns TEME: Earth's true equator of date, with an equinox that
  * is neither true nor J2000. Everything else on this page is ecliptic J2000
@@ -38,10 +38,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * Judged by the body, not the status code. Seen live 2026-12-08: CelesTrak
  * answered a repeat request for unchanged elements with HTTP 500 *and* a
  * complete, valid JSON body — its way of discouraging re-downloads (it asks
- * clients not to fetch unchanged data more than every two hours). At a
- * 30-minute refresh that is most runs, so a status-code check would drop Fermi
- * from the snapshot most of the time. Conversely it can answer 200 with a
- * plain-text sentence ("No GP data found") instead of JSON.
+ * clients not to fetch unchanged data more than every two hours). We now wait
+ * that long, but runners share addresses, so it can still happen. Conversely it
+ * can answer 200 with a plain-text sentence ("No GP data found") instead of JSON.
  */
 export async function fetchElements(catnr, { attempts = 3 } = {}) {
   const url = `${CELESTRAK}?CATNR=${catnr}&FORMAT=JSON`;
@@ -66,6 +65,16 @@ export async function fetchElements(catnr, { attempts = 3 } = {}) {
     if (i < attempts - 1) await sleep(500 * 2 ** i);
   }
   throw new Error(`CelesTrak gave no elements for ${catnr} (${last})`);
+}
+
+const ELEMENTS_LAST = 2 * 3600000;
+
+/** The elements in a snapshot's body, if CelesTrak can't have newer ones yet; else null. */
+export function heldElements(body, catnr, now = new Date()) {
+  const age = now.getTime() - Date.parse(body?.elementsFetchedAt);
+  const omm = body?.elements;
+  if (!(age >= 0 && age < ELEMENTS_LAST) || String(omm?.NORAD_CAT_ID) !== String(catnr)) return null;
+  return omm.EPOCH && omm.MEAN_MOTION ? { omm, fetchedAt: body.elementsFetchedAt } : null;
 }
 
 /**

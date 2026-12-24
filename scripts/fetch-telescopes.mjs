@@ -11,7 +11,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { vectors, currentPosition, vectorAt, magnitude, BODIES } from './lib/horizons.mjs';
-import { fetchElements, propagateSeries } from './lib/tle.mjs';
+import { fetchElements, heldElements, propagateSeries } from './lib/tle.mjs';
 import { orbitFigures, positionAt, compact } from './lib/orbit.mjs';
 import { keepLast, keptPart, lastSnapshot } from './lib/published.mjs';
 
@@ -101,10 +101,15 @@ async function nearEarthBody(key, spec, now) {
     coverage = res.coverage;
     extra = { naifId: BODIES[key].id, arcClamped: res.clamped };
   } else {
-    omm = await fetchElements(spec.norad);
+    const held = heldElements((await lastSnapshot(OUT, 'bodies'))?.bodies[key], spec.norad, now);
+    omm = held?.omm ?? await fetchElements(spec.norad);
     points = propagateSeries(omm, { start, stop, stepMinutes: spec.step });
     // The age of the elements is the honest error bar on a TLE position.
-    extra = { noradId: String(spec.norad), elementsEpoch: `${omm.EPOCH}Z` };
+    extra = {
+      noradId: String(spec.norad), elementsEpoch: `${omm.EPOCH}Z`,
+      // For the next run to use again (heldElements); the page doesn't read them.
+      elementsFetchedAt: held?.fetchedAt ?? now.toISOString(), elements: omm,
+    };
   }
 
   // Look-ahead for the time-lapse. Best effort: without it the body still has

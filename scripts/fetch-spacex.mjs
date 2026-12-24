@@ -4,7 +4,7 @@
  *
  * Rate limits (why this MUST run in CI, not the browser):
  *   - 15 requests/hour unauthenticated, per IP
- *   - 30/hour with a free API key (set LL2_API_KEY)
+ *   - more with a key (set LL2_API_KEY), which is for paying supporters
  *   - CORS is disabled, so a browser fetch fails outright
  *
  * Budget: 4 requests per run — one upcoming list for all SpaceX launches, and
@@ -17,8 +17,8 @@
  * against the live API are used below, and every list is still re-checked
  * client-side by rocket family, so a filter that stops working cannot mix
  * rockets (or other companies' launches) into a tab. At the 30-minute
- * schedule that is 8 req/hour, inside the unauthenticated cap — but runner
- * IPs are shared, so set LL2_API_KEY in CI.
+ * refresh that is 8 req/hour, inside the unauthenticated cap. Runner IPs are
+ * shared, so a run can still be refused; the last launches are kept then.
  *
  * Set LL2_DEV=1 to use lldev.thespacedevs.com: no rate limit, stale data.
  * Use that while iterating so you do not burn the real quota.

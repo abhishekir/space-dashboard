@@ -9,9 +9,9 @@ name: Refresh data and deploy
 
 on:
   schedule:
-    # Every 30 minutes is what we ask for, not what we get: from 17 November to
-    # 24 December 2026 GitHub ran this about every 6.5 hours. Positions don't
-    # suffer (16 days are fetched ahead); launch times and news are that old.
+    # The backup. We ask for every 30 minutes, but from 17 November to
+    # 24 December 2026 GitHub ran this about every 6.5 hours. What keeps the
+    # pace is the timer each run starts as it ends (next-refresh.yml).
     - cron: '*/30 * * * *'
   push:
     branches: [main]
@@ -72,9 +72,8 @@ jobs:
         id: spacex
         continue-on-error: true
         env:
-          # Optional. Unauthenticated is 15 req/hr per IP; this job uses 4 per
-          # run (8/hr at the 30-minute schedule). GitHub runners share IPs, so
-          # a key (30/hr) is worth adding before the first scheduled run.
+          # Optional: a key for The Space Devs' paying supporters. Without one the
+          # limit is 15 req/hr per IP, and this job uses 4 per run, 8/hr.
           LL2_API_KEY: ${{ secrets.LL2_API_KEY }}
         run: npm run fetch:spacex
 
@@ -125,3 +124,21 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
+
+  # Starts the 30-minute timer for the next refresh, whatever became of this
+  # one: a failure now is a reason to try again, not to stop.
+  next:
+    needs: [build, deploy]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start the timer for the next refresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Disabling "Next refresh" is how to stop the chain, so not an error here.
+        run: |
+          gh workflow run next-refresh.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            || echo "::warning::The next refresh was not set; GitHub's own schedule will start one."

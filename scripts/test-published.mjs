@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { keptPart, newer } from './lib/published.mjs';
+import { heldElements } from './lib/tle.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 let failures = 0;
@@ -74,6 +75,16 @@ try {
   check('a kept telescope is dated, and keeps its first date',
     keptPart({ arc: [] }, live).keptFrom === LIVE_AT && keptPart({ arc: [], keptFrom: SEED_AT }, live).keptFrom === SEED_AT);
   check('a telescope is never kept from a seed', keptPart({ arc: [] }, { ...old, seeded: true }) === null && keptPart(undefined, live) === null);
+}
+
+{
+  // CelesTrak gives each two-hourly update once, and firewalls whoever keeps asking.
+  const now = new Date('2026-12-24T12:00:00Z');
+  const body = (fetchedAt, id = 33053) => ({ elementsFetchedAt: fetchedAt, elements: { NORAD_CAT_ID: id, EPOCH: 'e', MEAN_MOTION: 15 } });
+  check("Fermi's elements are used again for two hours", heldElements(body('2026-12-24T10:01:00Z'), 33053, now)?.fetchedAt === '2026-12-24T10:01:00Z');
+  check('and then fetched again', heldElements(body('2026-12-24T09:59:00Z'), 33053, now) === null);
+  check("another object's, or none, are not used",
+    heldElements(body('2026-12-24T11:00:00Z', 1), 33053, now) === null && heldElements({}, 33053, now) === null && heldElements(undefined, 33053, now) === null);
 }
 
 console.log(failures ? `\nFAILED — ${failures}` : '\nPASS');

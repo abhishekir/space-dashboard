@@ -34,7 +34,7 @@ This is not a stylistic preference — every upstream source forbids the alterna
 |---|---|
 | JPL Horizons | No CORS headers. A browser `fetch` fails outright. |
 | CelesTrak | Asks clients not to re-download unchanged elements more than every two hours. One CI fetch per run, not one per visitor. |
-| Launch Library 2 | CORS disabled, **and** 15 requests/hour per IP (30 with a free key). A few dozen visitors would exhaust the quota. |
+| Launch Library 2 | CORS disabled, **and** 15 requests/hour per IP (more for paying supporters). A few dozen visitors would exhaust the quota. |
 | Spaceflight News API | CORS works, but there's no reason for every visitor to re-fetch the same articles. |
 
 So: a GitHub Actions job runs on a schedule, writes `public/data/*.json`, builds, and
@@ -57,11 +57,15 @@ The site is live at **https://abhishekir.github.io/space-dashboard/**. To run a 
 1. Push the repository to GitHub, with `main` as the default branch.
 2. In **Settings → Pages**, set the source to **GitHub Actions**. Don't choose "Deploy from a
    branch": that publishes the repository's files, not the built site.
-3. Optionally, in **Settings → Secrets and variables → Actions**, add `LL2_API_KEY`, free from
-   [thespacedevs.com](https://thespacedevs.com/llapi). It raises the Launch Library limit from 15 to
-   30 requests/hour, which helps because GitHub's runners share IPs.
-4. Push to `main`, or use **Actions → Refresh data and deploy → Run workflow**. After that it runs
-   on the schedule below.
+3. In **Settings → Environments**, make an environment called `refresh-timer` with a **wait timer** of
+   30 minutes. That is the time between refreshes. Without it the site still refreshes, but only when
+   GitHub's scheduler gets round to it.
+4. Push to `main`, or use **Actions → Refresh data and deploy → Run workflow**. After that it
+   refreshes itself.
+
+A Launch Library key is optional (`LL2_API_KEY` in **Settings → Secrets and variables → Actions**).
+Keys are for [The Space Devs' supporters](https://thespacedevs.com/llapi); a refresh every 30 minutes
+stays inside the free limit without one.
 
 Every address in the page is relative to the page itself, so the site works in a folder like
 `/space-dashboard/` and at the root of a domain alike.
@@ -167,7 +171,8 @@ The UI states the exaggeration factor on the location cards.
 ## Project layout
 
 ```
-.github/workflows/deploy.yml   fetch → build → GitHub Pages, on a schedule
+.github/workflows/deploy.yml   fetch → build → GitHub Pages
+.github/workflows/next-refresh.yml  the 30-minute timer between refreshes
 scripts/
   lib/horizons.mjs             JPL Horizons client; coverage-window clamping lives here
   lib/tle.mjs                  CelesTrak elements + SGP4, TEME → ecliptic J2000 (Fermi)
@@ -219,18 +224,17 @@ src/
 
 ## Adjusting the refresh rate
 
-The cadence is one line in `.github/workflows/deploy.yml`:
+Every refresh ends by starting a timer (`.github/workflows/next-refresh.yml`), and the timer starts
+the next refresh. The time between them is the wait timer of the `refresh-timer` environment, in
+**Settings → Environments**: 30 minutes. Less than that would go over Launch Library's free limit of
+15 requests an hour with only a few extra runs. To stop, disable **Next refresh** on the Actions tab.
 
-```yaml
-- cron: '*/30 * * * *'    # every 30 min
-- cron: '0 * * * *'       # hourly
-```
+GitHub's own schedule, in `deploy.yml`, is the backup that restarts the chain if it breaks. It can't
+set the pace: asked for every 30 minutes, it ran about every 6.5 hours over 60 runs between
+17 November and 24 December 2026, and once not for 19 days.
 
-That is what we ask for. GitHub's scheduler is best-effort: over 60 runs between 17 November and
-24 December 2026 it ran about every 6.5 hours, and once not for 19 days. Spacecraft positions don't
-suffer, since 16 days are fetched ahead, and a countdown ticks from its target time in the browser.
-A launch that is rescheduled, or a new article, can take that long to appear; the page says how old
-its data is. GitHub also switches scheduled runs off after 60 days without activity in the repository.
+GitHub switches a workflow with a schedule off after 60 days without activity in the repository. If the
+"updated … ago" label stops moving, look for that on the Actions tab first.
 
 ## Licence and attribution
 

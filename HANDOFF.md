@@ -122,7 +122,7 @@ Live snapshot at that moment: JWST 1.2298M km from Earth (451k from L2), Roman 1
 Starship ran against the **production** LL2 endpoint with no API key and succeeded, so the
 production path and its rate-limit handling are exercised. It took 11.5s versus 3s on the
 previous run — LL2 is slow from shared runner IPs and the 15 req/hr cap is shared across them,
-so `LL2_API_KEY` is still worth adding in task 2.
+so a run can be refused; the site then keeps its last launches.
 
 Still not verified: `LL2_DEV=1` against the dev mirror. The production path is the one that
 matters and it works, so this is a convenience for local iteration, not a gap.
@@ -133,12 +133,12 @@ step summary, which now reports what each snapshot actually contains, not just s
 
 ### 2. Deploy — DONE (2026-12-24)
 *2026-10-02:* the SpaceX fetcher (`fetch-spacex.mjs`, replacing `fetch-starship.mjs`) now makes
-4 LL2 requests per run, 8/hour — still under the unauthenticated cap, but shared runner IPs make
-`LL2_API_KEY` close to required now rather than nice-to-have.
+4 LL2 requests per run, 8/hour — under the unauthenticated cap of 15. Runners share IPs, so a run can
+still be refused. A key is for The Space Devs' paying supporters, not free as these notes once said.
 
 The site is at https://abhishekir.github.io/space-dashboard/, published by the workflow. It was
 planned for Cloudflare Pages, but that needed an account, and `space-dashboard.pages.dev` is someone
-else's. Still to add: `LL2_API_KEY` — GitHub runners share IPs and 15 req/hour is shared across them.
+else's.
 
 ### 3. Watch the first scheduled run
 The workflow's per-step `continue-on-error` means a fetcher can fail without failing the
@@ -217,7 +217,8 @@ Do not re-derive these; they cost real API calls to establish.
 | LL2 configs | Falcon 9 Block 5 `164`, Falcon Heavy `161`, Starship V3 `522` (V1 `464`, V2 `527`, generic `528`) |
 | LL2 `__in` filters | **silently ignored** — returns every provider; never use |
 | Starbase Pad 2 | 25.99677 N, -97.15799 W (from LL2) |
-| LL2 rate limit | 15 req/hr unauthenticated, 30 with free key, **CORS disabled** |
+| LL2 rate limit | 15 req/hr unauthenticated, more for paying supporters, **CORS disabled** |
+| CelesTrak | each two-hourly update once per address, then HTTP 403; repeat offenders are firewalled |
 | GitHub Pages | 1 GB site, 100 GB/month traffic (soft); its 10 builds/hour don't apply to a custom workflow; no online shops or businesses |
 | Workers Free CPU | 10 ms/invocation — too tight to parse Horizons in a Worker, which is why this uses Actions |
 
@@ -359,9 +360,8 @@ Still 60 fps on an M5 Pro in Chromium; the models add one 67 ms frame after the 
 
 ## Open decisions for the user
 
-1. **Refresh cadence.** The schedule asks for every 30 minutes; GitHub ran it about every 6.5 hours
-   (median of 60 runs, 17 November to 24 December 2026). Anything steadier needs something outside
-   GitHub to start the workflow.
+1. **Refresh cadence.** Every 30 minutes since 2026-12-24, from a timer each run starts as it ends
+   (`next-refresh.yml`; README § Adjusting the refresh rate).
 2. **Custom domain.** The site is at `abhishekir.github.io/space-dashboard/`. GitHub Pages takes a
    custom domain for free, and nothing in the code would need to change.
 3. **Committing data snapshots to git.** Currently not committed — deploys are built from a

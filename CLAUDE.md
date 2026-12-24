@@ -184,13 +184,24 @@ Do not undo these without a deliberate reason. Each exists because the alternati
   the history or with a flown status, or the countdown shows a launch that has happened.
 - LL2 fills unassigned boosters and landings with placeholders ("Unknown FH", "Unknown (N/A)");
   the fetcher and UI treat those as not-yet-assigned.
-- Budget: 4 requests per run, at most 8/hour on the 30-minute schedule (GitHub really runs it about
-  every 6.5 hours). Iterate with `LL2_DEV=1`.
+- Budget: 4 requests per run, 8/hour at the 30-minute refresh, of 15 without a key. Keys are for The
+  Space Devs' paying supporters, not free. Iterate with `LL2_DEV=1`.
 
 **Spaceflight News API**
 - **It allows 5 requests a second per address** (in its source, not its docs). The fetcher needs 16,
   so `scripts/lib/news.mjs` sends them one at a time, 0.4 s apart, and retries. Sent at once, 7 of 9
   runs were refused and got no news.
+
+**CelesTrak**
+- **It gives each two-hourly update once per address (HTTP 403 after that) and firewalls clients that
+  keep asking.** Fermi's elements travel in the snapshot and are used again until two hours old
+  (`heldElements` in `tle.mjs`). Don't fetch them every run.
+
+**The 30-minute refresh**
+- Each run of `deploy.yml` ends by starting `next-refresh.yml`, which waits on the `refresh-timer`
+  environment's wait timer and starts `deploy.yml` again. The `schedule` trigger is only the backup:
+  GitHub ran it about every 6.5 hours. An environment without its timer would make a tight loop, so
+  the timer refuses to go on after less than 5 minutes.
 
 **When a fetch fails** (`scripts/lib/published.mjs`)
 - **In Actions the file on disk is always the committed seed**, so a failed fetch used to publish

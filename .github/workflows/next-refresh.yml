@@ -1,0 +1,45 @@
+name: Next refresh
+
+# A 30-minute timer. Every refresh starts one as it ends (deploy.yml), and the
+# timer starts the next refresh. GitHub's own schedule was meant to do this and
+# ran about every 6.5 hours; it stays as the backup that restarts the chain.
+#
+# The wait is the `refresh-timer` environment's "wait timer" (Settings →
+# Environments), so no machine sits idle through it. To stop the chain, disable
+# this workflow on the Actions tab.
+
+on:
+  workflow_dispatch:
+
+# One timer at a time: a refresh that comes in between starts it over.
+concurrency:
+  group: next-refresh
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  wait:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: refresh-timer
+      deployment: false # a timer, not a release: keep it out of the deployment list
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # GitHub makes a missing environment up, without its timer. Refreshes would
+      # then follow each other without a pause and use up every API's allowance.
+      - name: Check that the timer ran
+        run: |
+          started=$(date -d "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)" +%s)
+          waited=$(( ($(date +%s) - started) / 60 ))
+          echo "Waited $waited minutes."
+          if [ "$waited" -lt 5 ]; then
+            echo "::error::No wait. Set a wait timer on the refresh-timer environment (Settings → Environments)."
+            exit 1
+          fi
+      - name: Start the refresh
+        run: gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main
