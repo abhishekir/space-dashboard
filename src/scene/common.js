@@ -90,6 +90,9 @@ function loadEarthTextures(maxAniso = 1) {
   const done = () => { if (--pending === 0) ready.value = 1; };
   const load = (url, srgb) => {
     const t = loadMap(url, { srgb, anisotropy: maxAniso });
+    // Round the globe without an edge: the clouds' shadows drift past longitude
+    // 180°, and clamped there they smeared into streaks as the page stayed open.
+    t.wrapS = THREE.RepeatWrapping;
     // Missing imagery leaves uReady at 0 and the shader on its flat fallback.
     t.userData.loaded.then(done, () => console.warn(`Earth texture failed to load: ${url}`));
     return t;
@@ -119,6 +122,21 @@ export function earthRotationAngle(date = new Date()) {
   return 2 * Math.PI * (f - Math.floor(f));
 }
 
+/** The Sun's ecliptic longitude `n` days after J2000, from the equinox of that date (Astronomical Almanac). */
+function sunLongitude(n) {
+  const L = (280.460 + 0.9856474 * n) * DEG;
+  const g = (357.528 + 0.9856003 * n) * DEG;
+  return L + (1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * DEG;
+}
+
+/** Direction to the Sun in Ecliptic of J2000.0, for a date the snapshot's own Sun doesn't reach. */
+export function sunDirectionEcliptic(date, out = new THREE.Vector3()) {
+  const n = date.getTime() / 86400000 + 2440587.5 - 2451545.0;
+  // The equinox has moved 50 arcseconds a year since J2000.
+  const lambda = sunLongitude(n) - 3.8247e-5 * DEG * n;
+  return out.set(Math.cos(lambda), Math.sin(lambda), 0);
+}
+
 /**
  * Direction to the Sun in Earth-fixed coordinates (+Z north, +X Greenwich)
  * for a moment in time — i.e. where the subsolar point is. Low-precision
@@ -127,9 +145,7 @@ export function earthRotationAngle(date = new Date()) {
  */
 export function sunDirectionEarthFixed(date = new Date()) {
   const n = date.getTime() / 86400000 + 2440587.5 - 2451545.0;
-  const L = (280.460 + 0.9856474 * n) * DEG;
-  const g = (357.528 + 0.9856003 * n) * DEG;
-  const lambda = L + (1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * DEG;
+  const lambda = sunLongitude(n);
   const eps = (23.439 - 0.0000004 * n) * DEG;
   // Ecliptic longitude -> equatorial unit vector.
   const eq = new THREE.Vector3(
@@ -883,15 +899,16 @@ export function createFlow(points, color, { count = 36, period = 9, size = 7, fa
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       uColor: { value: new THREE.Color(color) },
-      uSize: { value: size * Math.min(window.devicePixelRatio, 2) },
+      uSize: { value: size },
+      uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) }, // kept current by the scene's resize()
       uOpacity: { value: 1 },
     },
     vertexShader: /* glsl */ `
-      attribute float aAlpha; varying float vA; uniform float uSize;
+      attribute float aAlpha; varying float vA; uniform float uSize; uniform float uPixelRatio;
       void main() {
         vA = aAlpha;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = uSize * (0.45 + 0.55 * aAlpha);
+        gl_PointSize = uSize * uPixelRatio * (0.45 + 0.55 * aAlpha);
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uColor; uniform float uOpacity; varying float vA;

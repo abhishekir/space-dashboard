@@ -480,6 +480,9 @@ export class RocketScene {
     else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
     fitLineWidths(this._lineMaterials, w, h);
+    for (const o of [this.sky, this.flow]) {
+      if (o) o.userData.material.uniforms.uPixelRatio.value = this.renderer.getPixelRatio();
+    }
     // Same reason as L2Scene.resize: the fit is aspect-dependent.
     if (this._fitKey && this._fitKey !== `${w}x${h}`) {
       clearTimeout(this._refit);

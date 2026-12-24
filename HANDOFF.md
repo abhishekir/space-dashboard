@@ -346,6 +346,11 @@ simulation.
   arrays edge-on; an uncaught error when a rocket tab was opened while its shaders were still
   compiling (`compileShaders` replaces three's `compileAsync`).
 
+- **From the review of the pull request**: models never built on a slow CPU; the rocket view could
+  stay black after quick tab changes; cloud shadows smeared as the page stayed open; a held craft
+  was lit by another month's Sun; a missing star file drew false stars; stars and sparks grew when
+  the resolution dropped; a missing Milky Way cost Webb its model.
+
 Still 60 fps on an M5 Pro in Chromium; the models add one 67 ms frame after the opening flight.
 **Not tested: Safari, Firefox, a real phone, or a slow GPU.** The seed is out of date:
 `npm run fetch:telescopes` gives a local copy live data.

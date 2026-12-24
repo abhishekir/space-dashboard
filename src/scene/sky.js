@@ -42,6 +42,10 @@ function loadStars() {
       // 8 bytes a star: int16 x, y, z; uint8 (V + 2)×25; int8 (B−V)×50.
       const view = new DataView(buf);
       const count = Math.floor(buf.byteLength / 8);
+      // A host may answer a missing file with its home page and a 200, and any
+      // bytes at all read as stars. Real ones point one unit away.
+      const first = count && Math.hypot(...[0, 2, 4].map((k) => view.getInt16(k, true) / 32767));
+      if (buf.byteLength % 8 || Math.abs(first - 1) > 0.001) throw new Error('not a star catalogue');
       const dir = new Float32Array(count * 3);
       const color = new Float32Array(count * 3);
       const mag = new Float32Array(count);

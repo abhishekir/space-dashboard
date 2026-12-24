@@ -187,7 +187,10 @@ export function bakeColdSky(renderer, milkyWay, q) {
   const scene = new THREE.Scene();
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(500, 64, 48).rotateX(Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map: milkyWay, side: THREE.BackSide, color: new THREE.Color().setScalar(1.7) }),
+    new THREE.MeshBasicMaterial({
+      map: milkyWay, side: THREE.BackSide,
+      color: new THREE.Color().setScalar(milkyWay ? 1.7 : 0.05), // a sky that didn't load is dark, not white
+    }),
   );
   // The shield as the mirror sees it: 21 x 14 m, about 4 m below, paler toward
   // the middle where it catches more sky.

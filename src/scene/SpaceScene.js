@@ -4,7 +4,7 @@ import {
   createEarth, createMoon, createGlowSprite, createSpikeSprite, createLabel, renderOverlay,
   MODEL_LAYER, setLayer, makeThickLine, updateThickLine, glowIndices, gradientColors, createComposer,
   frameObjects, createFlow, earthRotationAngle, OBLIQUITY_J2000,
-  attachPicking, attachSmoothZoom, zoomPath, fitLineWidths, disposeObject, compileShaders,
+  sunDirectionEcliptic, attachPicking, attachSmoothZoom, zoomPath, fitLineWidths, disposeObject, compileShaders,
 } from './common.js';
 import { createSky, loadMilkyWay, milkyWayAt } from './sky.js';
 import { createJWST, createRoman, createEuclid, orientToSun, CRAFT_SCALE } from './models.js';
@@ -106,6 +106,7 @@ export class SpaceScene {
   constructor(canvas) {
     this.canvas = canvas;
     this.focus = 'jwst';
+    this.markers = {};
     this._t = 0;
     /** Called with a telescope key when one is clicked in the view. */
     this.onPick = null;
@@ -266,7 +267,6 @@ export class SpaceScene {
 
     this._lineMaterials = [];
     this._labels = [];
-    this.markers = {};
     this._onResize = () => this.resize();
     window.addEventListener('resize', this._onResize);
     this.resize();
@@ -528,14 +528,18 @@ export class SpaceScene {
   async _buildModels() {
     if (this._building) return;
     this._building = true;
+    // With a limit: a machine too slow for its own frames is never idle, and no
+    // model but the first was ever built.
     const idle = window.requestIdleCallback ?? ((fn) => setTimeout(fn, 60));
     const next = () => (this.markers[this.focus] && !this._models[this.focus] ? this.focus
       : Object.keys(this.markers).find((key) => !this._models[key]));
     for (let key = next(); key; key = next()) {
       if (key !== this.focus) {
-        await new Promise((done) => { idle(done); });
-        // Someone may have picked another craft meanwhile; and never mid-flight.
-        if (this._fly || key !== next()) { await new Promise((done) => { setTimeout(done, 100); }); continue; }
+        // Picking a craft cuts the wait short (applyFocus): its model comes next.
+        await new Promise((done) => { this._pickedModel = done; idle(done, { timeout: 500 }); });
+        if (key !== next()) continue;
+        // Never mid-flight.
+        if (this._fly) { await new Promise((done) => { this._pickedModel = done; setTimeout(done, 100); }); continue; }
       }
       const spec = BODIES[key];
       const model = setLayer(spec.build(), MODEL_LAYER);
@@ -560,7 +564,8 @@ export class SpaceScene {
     let milkyWay;
     try {
       webb = await import('./webb.js');
-      [model, milkyWay] = await Promise.all([webb.loadWebb(), loadMilkyWay()]);
+      // Without the sky its mirror has less to show; that is no reason to lose it.
+      [model, milkyWay] = await Promise.all([webb.loadWebb(), loadMilkyWay().catch(() => null)]);
     } catch (err) {
       console.warn(`Detailed Webb model failed to load, keeping the simple one: ${err?.message ?? 'network error'}`);
       return;
@@ -691,6 +696,16 @@ export class SpaceScene {
     return out;
   }
 
+  /**
+   * When the selected Earth orbiter is held off the clock (update), the moment
+   * it is held at, which is the one the page names. The Sun, the Moon and the
+   * ground below belong to it too: Hubble in December was drawn over the day
+   * side of September. Null otherwise.
+   */
+  _heldMoment() {
+    return (this.rate === 1 ? this.markers[this.focus]?.heldAt : null) ?? null;
+  }
+
   /** Move every craft to the clock's moment, and redraw paths when due. */
   update(force = false) {
     // Loop the time-lapse: past the end of the look-ahead, restart from now.
@@ -700,12 +715,18 @@ export class SpaceScene {
     }
     const now = this.simNow();
     const lapse = this.rate !== 1;
+    const held = this._heldMoment();
 
     if (this.data) {
+      // `_sunVec` places L2 and always goes with the L2 craft; `_sunDir` is the
+      // light. They part only while an Earth orbiter is held at its own moment.
       const sun = this._sunAt(now, this._sunTmp ??= new THREE.Vector3());
-      const dir = sun.clone().normalize();
+      this._sunVec.copy(sun);
+      // A snapshot that old has no Sun for it either, but where the Sun was on a
+      // given date is arithmetic, not a guess.
+      if (held != null && !this._sunTrack?.at(held, sun)) sunDirectionEcliptic(new Date(held), sun);
+      const dir = sun.normalize();
       if (force || !dir.equals(this._sunDir)) {
-        this._sunVec.copy(sun);
         this._sunDir.copy(dir);
         this.earth.userData.setSunDir(dir);
       }
@@ -715,10 +736,12 @@ export class SpaceScene {
         this.l2.tag.userData.anchor.copy(this.l2.pos);
         // The axis only shifts as the Sun does: once a minute live, every
         // frame in a time-lapse, when a minute is days.
+        // It runs to the Sun of L2's own moment, so it goes while another is shown.
+        this.axis.visible = held == null;
         if (force || lapse || Math.abs(now - (this._axisAt ?? 0)) > 60000) {
           this._axisAt = now;
           updateThickLine(this.axis, [
-            this._sunDir.clone().multiplyScalar(600), this.l2.pos.clone().multiplyScalar(1.45),
+            this._sunVec.clone().setLength(600), this.l2.pos.clone().multiplyScalar(1.45),
           ]);
           // One dash every 100,000 km, the old L2 view's pitch.
           this._dash(this.axis, { pitch: 100 });
@@ -732,7 +755,7 @@ export class SpaceScene {
     // L2" tile measure a craft in December against an L2 from September — the
     // committed seed's Sun stops months before its JWST arc does.
     const sunLive = this._sunCovers(now);
-    this._moveMoon(now, sunLive);
+    this._moveMoon(held ?? now, held == null ? sunLive : this._sunCovers(held));
     for (const m of Object.values(this.markers)) {
       const was = m.pos.clone();
       const wasLive = m.live;
@@ -926,6 +949,12 @@ export class SpaceScene {
       if (m.flow) m.flow.userData.material.uniforms.uOpacity.value = active ? 1 : 0.2;
     }
 
+    if (this.markers[which] && !this._models[which]) this._pickedModel?.();
+    // The Sun, and with it each craft's attitude, may belong to another moment
+    // now (_heldMoment), and the viewing angle below depends on both.
+    this.update();
+    this._orientEarth();
+
     const single = which !== 'all' && this.markers[which]?.shown ? this.markers[which] : null;
     const paths = single ? null : this._pathPoints();
     // Close enough to fill the view with the model, never inside it.
@@ -1100,7 +1129,7 @@ export class SpaceScene {
 
   _orientEarth() {
     this._orientAt = this._t;
-    this.earth.rotation.set(-OBLIQUITY_J2000, 0, earthRotationAngle(new Date(this.simNow())));
+    this.earth.rotation.set(-OBLIQUITY_J2000, 0, earthRotationAngle(new Date(this._heldMoment() ?? this.simNow())));
   }
 
   resize() {
@@ -1129,7 +1158,9 @@ export class SpaceScene {
       clearTimeout(this._refit);
       this._refit = setTimeout(() => this.applyFocus(this.focus, { keepView: true }), 150);
     }
-    this.stars.userData.material.uniforms.uPixelRatio.value = this.renderer.getPixelRatio();
+    for (const o of [this.stars, ...(this._flows ?? [])]) {
+      o.userData.material.uniforms.uPixelRatio.value = this.renderer.getPixelRatio();
+    }
   }
 
   /** Render at `ratio` device pixels per CSS pixel (createResolutionGovernor). */

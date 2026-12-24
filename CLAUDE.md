@@ -113,8 +113,11 @@ Do not undo these without a deliberate reason. Each exists because the alternati
 - **CelesTrak answers repeat requests with HTTP 500 and a valid JSON body.** Judge by the body.
 - The page moves every craft (the L2 ones too) along its arc by the **scene clock** and
   never extrapolates. Off its arc in real time, an Earth orbiter waits at its last known position
-  and the page dates it (`heldAt`); hiding it took its close-up away once the seed ran out. In a
-  time-lapse it is hidden. An L2 craft is on the clock only while the
+  and the page dates it (`heldAt`); hiding it took its close-up away once the seed ran out. While
+  it is selected, Earth's rotation, the Moon and the light are of that moment too (`_heldMoment`).
+  If the snapshot's Sun doesn't reach it, `sunDirectionEcliptic` works out the direction (within
+  0.02° of Horizons), for light only: L2 and every figure still use the fetched Sun. In a
+  time-lapse the craft is hidden. An L2 craft is on the clock only while the
   snapshot's `sunArc` also reaches it (L2 follows the Sun); otherwise, in real time, it stands
   at its snapshot position and its tiles keep the snapshot's figures. The committed seed's Sun
   stops months before its JWST arc does — clocking the craft alone put it against an L2 from
@@ -247,6 +250,9 @@ Do not undo these without a deliberate reason. Each exists because the alternati
   where still comes from them, and mipmaps average it to nothing from farther out.
 - **`space.covered` holds the page furniture's rectangles**, so name tags keep clear of it. Update
   it (`syncCovered` in `main.js`) if you move the controls or the panel.
+- **Cloudflare Pages answers a missing file with `index.html` and a 200**, there being no
+  `404.html`. Anything parsed as raw bytes must check what it got: the home page made a sky of
+  1,600 false stars.
 - **A sky, Moon or Webb file that fails to load warns and degrades** — no stars, a grey Moon, the
   simple Webb — and never falls back to invented stars. `npm run shots` fails on those warnings,
   since in a deploy they mean a missing file.
@@ -260,7 +266,8 @@ Do not undo these without a deliberate reason. Each exists because the alternati
   flat facets looked like galvanised steel and plain folds like water.
 - **Models are built one at a time after load** (`_buildModels`), the selected one first and the
   rest at rest, and kept across data refreshes (`_models`). Until then `reach` in `BODIES` stands in
-  for a model's size: update it if a model's overall size changes.
+  for a model's size: update it if a model's overall size changes. The `requestIdleCallback` there
+  needs its `timeout`: a machine too slow for its own frames is never idle, and showed no models.
 - **Only the craft nearest the camera gets its own light** (`_lightModels`, `craftLight.js`): what
   its foil reflects (Milky Way, Sun, and Earth filling half the sky in low orbit) and the shadows it
   casts on itself. The model pass draws with that craft at the origin, because shadows are worked

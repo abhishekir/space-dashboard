@@ -900,7 +900,13 @@ function dipRocket(swap) {
     for (const fn of swaps) fn();
   };
   clearTimeout(dipTimer);
-  if (reducedMotion || canvasShip.hidden || canvasShip.classList.contains('is-under')) { run(); return; }
+  if (reducedMotion || canvasShip.hidden || canvasShip.classList.contains('is-under')) {
+    // A dip cut short here has lost the timer that would have lifted it, and
+    // the rocket view came back black.
+    canvasShip.classList.remove('is-dipped');
+    run();
+    return;
+  }
   canvasShip.classList.add('is-dipped');
   dipTimer = setTimeout(() => {
     run();
