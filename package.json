@@ -12,6 +12,7 @@
     "test:horizons": "node scripts/test-horizons.mjs",
     "test:track": "node scripts/test-track.mjs",
     "test:news": "node scripts/test-news.mjs",
+    "test:published": "node scripts/test-published.mjs",
     "check:tle": "node scripts/check-tle-frame.mjs",
     "summarize": "node scripts/summarize-data.mjs",
     "fetch:telescopes": "node scripts/fetch-telescopes.mjs",

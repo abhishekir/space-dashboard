@@ -22,6 +22,7 @@ npm run seed           # regenerate the committed seed snapshot
 npm run test:horizons  # offline test of the Horizons coverage-window clamp
 npm run test:track     # offline test of the page's interpolation between ephemeris samples
 npm run test:news      # offline test of the news fetch: pacing, retries, what it keeps
+npm run test:published # offline test that a failed fetch keeps the live site's data, not the seed
 npm run check:tle      # live: Fermi's TLE→ecliptic conversion vs Horizons, via Hubble
 ```
 
@@ -190,9 +191,15 @@ Do not undo these without a deliberate reason. Each exists because the alternati
 - **It allows 5 requests a second per address** (in its source, not its docs). The fetcher needs 16,
   so `scripts/lib/news.mjs` sends them one at a time, 0.4 s apart, and retries. Sent at once, 7 of 9
   runs were refused and got no news.
-- **In Actions the file on disk is always the committed seed**, so a failed fetch used to publish that.
-  A news feed that fails is now kept from what the live site shows, dated in `kept`. The telescope
-  and launch fetchers still fall back to their seeds.
+
+**When a fetch fails** (`scripts/lib/published.mjs`)
+- **In Actions the file on disk is always the committed seed**, so a failed fetch used to publish
+  data weeks old. It now writes back what the live site shows and still exits 1, so the run reports
+  it. One Earth orbiter, the Moon or one news feed can be kept on its own, dated in `keptFrom` or
+  `kept`; never from a seed, which would pass for fetched.
+- **A new version of the page can therefore meet a snapshot an older fetcher wrote.** Keep new fields
+  optional, as the seeds already require.
+- The page's "updated … ago" goes by the older of the telescope and launch data.
 
 **Three.js**
 - `THREE.Line` ignores `linewidth` on nearly every platform (ANGLE/D3D clamps to 1px).

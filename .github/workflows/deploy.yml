@@ -54,9 +54,14 @@ jobs:
       - name: Test news fetch
         run: npm run test:news
 
+      # Offline guard on a failed fetch leaving the live site's own data in
+      # place, not the seed in this checkout.
+      - name: Test what a failed fetch keeps
+        run: npm run test:published
+
       # Each fetcher is allowed to fail without sinking the deploy: if Horizons
-      # is down we still want the site up with the last-good seeded data rather
-      # than no site at all. `continue-on-error` + a summary step makes a partial
+      # is down it leaves the data the live site already shows, and the other
+      # two still refresh. `continue-on-error` + a summary step makes a partial
       # failure loud in the Actions UI instead of silent.
       - name: Fetch telescope ephemerides (JPL Horizons)
         id: telescopes

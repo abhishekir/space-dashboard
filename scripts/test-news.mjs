@@ -8,7 +8,7 @@
  * counts requests per second on a virtual clock.
  * Run: npm run test:news
  */
-import { FEEDS, fetchFeeds, mergeNews, newer } from './lib/news.mjs';
+import { FEEDS, fetchFeeds, mergeNews } from './lib/news.mjs';
 
 const KEYS = Object.keys(FEEDS);
 const TERMS = Object.values(FEEDS).flat();
@@ -88,11 +88,6 @@ function check(name, ok, detail = '') {
   const r = await fetchFeeds({ wait });
   check('a full outage leaves the last snapshot as it was, date and all', mergeNews(r, LIVE, NOW) === LIVE);
   check('and nothing to keep is null, not an empty page', mergeNews(r, null, NOW) === null);
-}
-{
-  const seed = { generatedAt: '2026-12-08T20:44:17Z', feeds: {} };
-  check('the live snapshot beats an older seed', newer(LIVE, seed) === LIVE && newer(seed, LIVE) === LIVE);
-  check('an answer that is not a snapshot is ignored', newer({ hello: 1 }, seed) === seed && newer(null, seed) === seed && newer(null, null) === null);
 }
 
 console.log(failures ? `\nFAILED — ${failures}` : '\nPASS');

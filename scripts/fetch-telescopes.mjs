@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { vectors, currentPosition, vectorAt, magnitude, BODIES } from './lib/horizons.mjs';
 import { fetchElements, propagateSeries } from './lib/tle.mjs';
 import { orbitFigures, positionAt, compact } from './lib/orbit.mjs';
+import { keepLast, keptPart, lastSnapshot } from './lib/published.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = resolve(ROOT, 'public/data/telescopes.json');
@@ -188,22 +189,35 @@ async function main() {
   ]);
 
   // Earth-orbiting observatories. One failing (CelesTrak throttling, a Horizons
-  // hiccup on one target) drops that body from the snapshot — its panel shows
-  // its empty state — instead of throwing away every telescope.
+  // hiccup on one target) must not throw away every telescope: that body comes
+  // from the last snapshot instead. Its positions carry their own times and run
+  // 16 days ahead, so an older one is still right. With none to keep it is left
+  // out, and its panel shows its empty state.
   const nearKeys = Object.keys(NEAR_EARTH);
   const near = await Promise.allSettled(nearKeys.map((k) => nearEarthBody(k, NEAR_EARTH[k], now)));
   const nearBodies = {};
   near.forEach((r, i) => {
     if (r.status === 'fulfilled') nearBodies[nearKeys[i]] = r.value;
-    else console.warn(`  ${nearKeys[i]} skipped: ${r.reason?.message ?? r.reason}`);
+    else console.warn(`  ${nearKeys[i]} failed: ${r.reason?.message ?? r.reason}`);
   });
 
   // Scenery, not a telescope: without it the page draws the Moon's distance as
   // a ring, so its failure must not cost the snapshot.
-  const moon = await moonBody(now).catch((err) => {
-    console.warn(`  moon skipped: ${err.message}`);
+  let moon = await moonBody(now).catch((err) => {
+    console.warn(`  moon failed: ${err.message}`);
     return null;
   });
+
+  const lost = nearKeys.filter((k) => !nearBodies[k]);
+  if (lost.length || !moon) {
+    const last = await lastSnapshot(OUT, 'bodies');
+    for (const k of lost) {
+      const body = last && keptPart(last.bodies[k], last);
+      if (body) nearBodies[k] = body;
+    }
+    // The Moon only while its arc reaches now: past that the page draws the ring.
+    if (!moon && last?.moon && positionAt(last.moon.arc, now.getTime())) moon = keptPart(last.moon, last);
+  }
 
   const l2 = l2From(sunNow);
   const romanRange = magnitude(romanNow);
@@ -279,16 +293,18 @@ async function main() {
     (romanNow.stale ? ` (position as of ${romanNow.t}, where the arc ends)` : '') + '\n' +
     `  Euclid ${(magnitude(euclidNow) / 1e6).toFixed(4)}M km from Earth, ${(toL2(euclidNow) / 1e3).toFixed(0)}k km from L2, ${euclidArc.points.length} arc pts\n` +
     `  L2    ${(l2.distance / 1e6).toFixed(4)}M km\n` +
-    (moon ? `  Moon  ${(magnitude(positionAt(moon.arc, now.getTime())) / 1e3).toFixed(1)}k km from Earth, ${moon.arc.length} arc pts\n` : '') +
+    (moon ? `  Moon  ${(magnitude(positionAt(moon.arc, now.getTime())) / 1e3).toFixed(1)}k km from Earth, ${moon.arc.length} arc pts${moon.keptFrom ? ` (kept, from ${moon.keptFrom})` : ''}\n` : '') +
     Object.entries(nearBodies).map(([k, b]) => `  ${k.padEnd(7)} ${(b.rangeFromEarth / 1e3).toFixed(1)}k km from Earth's centre, `
       + `period ${b.orbit?.periodMinutes.toFixed(1)} min, perigee ${b.orbit?.perigeeKm.toFixed(0)} km, `
       + `apogee ${b.orbit?.apogeeKm.toFixed(0)} km, incl ${b.orbit?.inclinationDeg.toFixed(2)}°, ${b.arc.length} arc pts`
+      + (b.keptFrom ? ` (kept, from ${b.keptFrom})` : '')
       + (b.lookahead ? ` + ${b.lookahead.xyz.length / 3} look-ahead to `
         + new Date(Date.parse(b.lookahead.start) + (b.lookahead.xyz.length / 3 - 1) * b.lookahead.stepMinutes * 60000).toISOString().slice(0, 16) : '')).join('\n'),
   );
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
   console.error('fetch-telescopes failed:', err.message);
+  console.error(`  ${await keepLast(OUT, 'bodies')}`);
   process.exit(1);
 });

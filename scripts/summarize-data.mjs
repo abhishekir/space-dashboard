@@ -31,6 +31,8 @@ const ageOf = (iso) => {
   const h = (Date.now() - Date.parse(iso)) / 3600000;
   return Number.isFinite(h) ? `${h.toFixed(1)}h old` : 'unknown age';
 };
+// Run straight after the fetchers, so an older snapshot is one a failed fetch kept.
+const kept = (iso) => (Date.now() - Date.parse(iso) > 3600000 ? ' · ⚠️ NOT REFRESHED, kept from an earlier run' : '');
 const mag = (p) => Math.hypot(p.x, p.y, p.z);
 
 say('### Data snapshot');
@@ -38,7 +40,7 @@ say();
 
 const tel = await load('telescopes.json');
 if (tel) {
-  say(`**telescopes.json** — ${ageOf(tel.generatedAt)}${tel.seeded ? ' · ⚠️ SEED DATA, fetcher did not run' : ''}`);
+  say(`**telescopes.json** — ${ageOf(tel.generatedAt)}${tel.seeded ? ' · ⚠️ SEED DATA, fetcher did not run' : kept(tel.generatedAt)}`);
   say();
   say('| body | range from Earth | range from L2 | arc pts | span | end-clamped | coverage ends |');
   say('|---|---|---|---|---|---|---|');
@@ -55,7 +57,7 @@ if (tel) {
   }
   say();
   // Earth-orbiting telescopes. The page moves these along their arcs by wall
-  // clock and hides them once the arc runs out, so "arc ends" is the deadline
+  // clock and holds them at its end once it runs out, so "arc ends" is the deadline
   // by which the next good fetch has to land. Fermi's error bar is the age of
   // its elements.
   if (nearEarth.length) {
@@ -64,9 +66,10 @@ if (tel) {
     for (const [key, b] of nearEarth) {
       const arc = b.arc ?? [];
       const o = b.orbit;
-      const note = b.source === 'celestrak'
-        ? `elements ${ageOf(b.elementsEpoch)}`
-        : (b.arcClamped ? '**arc end-clamped**' : '');
+      const note = [
+        b.keptFrom && `⚠️ not refreshed, ${ageOf(b.keptFrom)}`,
+        b.source === 'celestrak' ? `elements ${ageOf(b.elementsEpoch)}` : (b.arcClamped && '**arc end-clamped**'),
+      ].filter(Boolean).join(' · ');
       say(`| ${key} | ${b.source ?? '—'} | ${arc.length} | ${arc.at(-1)?.t?.slice(0, 16) ?? '—'} | `
         + `${o ? `${(o.periodMinutes / 60).toFixed(2)} h` : '—'} | `
         + `${o ? `${o.perigeeKm.toFixed(0)}–${o.apogeeKm.toFixed(0)} km` : '—'} | ${note} |`);
@@ -90,14 +93,14 @@ if (tel) {
   say(`L2 at ${(tel.l2?.distance / 1e6).toFixed(4)}M km · Sun at `
     + `${(mag(tel.sun ?? { x: 0, y: 0, z: 0 }) / 1e6).toFixed(3)}M km · `
     + `sunArc ${tel.sunArc?.length ?? 0} pts · `
-    + (tel.moon?.arc?.length ? `Moon to ${tel.moon.arc.at(-1).t.slice(0, 10)}` : '⚠️ no Moon'));
+    + (tel.moon?.arc?.length ? `Moon to ${tel.moon.arc.at(-1).t.slice(0, 10)}${tel.moon.keptFrom ? ` (⚠️ not refreshed, ${ageOf(tel.moon.keptFrom)})` : ''}` : '⚠️ no Moon'));
   say();
 }
 
 const sx = await load('spacex.json');
 if (sx) {
   say(`**spacex.json** — ${ageOf(sx.generatedAt)} · source \`${sx.source}\``
-    + `${sx.stale ? ' · ⚠️ DEV MIRROR, data is stale' : ''}${sx.seeded ? ' · ⚠️ SEED DATA, fetcher did not run' : ''}`);
+    + `${sx.stale ? ' · ⚠️ DEV MIRROR, data is stale' : ''}${sx.seeded ? ' · ⚠️ SEED DATA, fetcher did not run' : kept(sx.generatedAt)}`);
   say();
   for (const [key, r] of Object.entries(sx.rockets ?? {})) {
     const b = r.next?.boosters?.[0];
@@ -115,12 +118,12 @@ if (news) {
   const feeds = news.feeds ?? {};
   const counts = Object.entries(feeds).map(([k, v]) => `${k}:${v.length}`).join(' · ');
   const empty = Object.entries(feeds).filter(([, v]) => !v.length).map(([k]) => k);
-  say(`**news.json** — ${ageOf(news.generatedAt)}`);
+  say(`**news.json** — ${ageOf(news.generatedAt)}${kept(news.generatedAt)}`);
   say();
   say(`- articles per feed: ${counts || 'none'}`);
   if (empty.length) say(`- ⚠️ empty feeds: ${empty.join(', ')}`);
-  const kept = Object.entries(news.kept ?? {}).map(([k, t]) => `${k} (${ageOf(t)})`);
-  if (kept.length) say(`- ⚠️ not refreshed, kept from an earlier run: ${kept.join(', ')}`);
+  const feedsKept = Object.entries(news.kept ?? {}).map(([k, t]) => `${k} (${ageOf(t)})`);
+  if (feedsKept.length) say(`- ⚠️ not refreshed, kept from an earlier run: ${feedsKept.join(', ')}`);
   const newest = Object.values(feeds).flat()
     .sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt))[0];
   if (newest) say(`- newest: "${newest.title}" (${newest.newsSite}, ${newest.publishedAt?.slice(0, 10)})`);

@@ -1169,14 +1169,18 @@ async function boot() {
 
   // Freshness indicator. The seeded snapshots ship with the repo; once CI runs,
   // generatedAt moves and `seeded` disappears.
-  const stamp = tele?.generatedAt ?? spacex?.generatedAt;
+  // The older of the two: a fetch that failed keeps its last snapshot, and
+  // launches from yesterday must not be called updated a minute ago.
+  const stamps = [tele?.generatedAt, spacex?.generatedAt].filter(Boolean);
+  const stamp = stamps.sort((a, b) => Date.parse(a) - Date.parse(b))[0];
   const fresh = document.getElementById('freshness');
   const text = document.getElementById('freshness-text');
   if (stamp) {
     const seeded = tele?.seeded || spacex?.seeded;
     text.textContent = seeded ? `seed data · ${relativeTime(stamp)}` : `updated ${relativeTime(stamp)}`;
     fresh.classList.toggle('is-stale', Boolean(seeded) || (Date.now() - Date.parse(stamp)) > 3 * 3600_000);
-    fresh.title = `Snapshot generated ${utc(stamp)}`;
+    fresh.title = [tele && `Telescope data from ${utc(tele.generatedAt)}`, spacex && `launch data from ${utc(spacex.generatedAt)}`]
+      .filter(Boolean).join(', ');
   } else {
     text.textContent = 'data unavailable';
     fresh.classList.add('is-stale');

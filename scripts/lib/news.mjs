@@ -116,9 +116,3 @@ export function mergeNews({ feeds, failed }, previous, now = new Date()) {
     ...(Object.keys(kept).length ? { kept } : {}),
   };
 }
-
-/** The newer of two snapshots; either may be missing or not a snapshot at all. */
-export function newer(a, b) {
-  const at = (s) => (s?.feeds && Date.parse(s.generatedAt)) || 0;
-  return at(a) || at(b) ? (at(a) >= at(b) ? a : b) : null;
-}

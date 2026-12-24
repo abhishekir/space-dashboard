@@ -29,6 +29,7 @@
 import { writeFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { keepLast } from './lib/published.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = resolve(ROOT, 'public/data/spacex.json');
@@ -224,7 +225,8 @@ async function main() {
   }
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
   console.error('fetch-spacex failed:', err.message);
+  if (!SEED) console.error(`  ${await keepLast(OUT, 'rockets')}`);
   process.exit(1);
 });

@@ -127,7 +127,8 @@ so `LL2_API_KEY` is still worth adding in task 2.
 Still not verified: `LL2_DEV=1` against the dev mirror. The production path is the one that
 matters and it works, so this is a convenience for local iteration, not a gap.
 
-**A fetcher failing does not fail the run** — `continue-on-error` is deliberate. Check the
+**A fetcher failing does not fail the run** — `continue-on-error` is deliberate, and since
+2026-12-24 it leaves the live site's own data in place, not the seed. Check the
 step summary, which now reports what each snapshot actually contains, not just step outcomes.
 
 ### 2. Deploy — DONE (2026-12-24)
