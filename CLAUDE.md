@@ -63,11 +63,13 @@ Do not undo these without a deliberate reason. Each exists because the alternati
    (`SpaceScene`). Earth and the Moon are drawn at **true** size, held at `EARTH_MIN_PX` and
    `MOON_MIN_PX` on screen only once the camera is so far out they would be smaller — the zoom at
    which low orbits are inside Earth's pixels anyway. Every telescope is a model at one shared
-   scale (`CRAFT_SCALE` in `models.js`, ~6,000×); Webb's is NASA's own, the rest are simplified.
+   scale (`CRAFT_SCALE` in `models.js`, ~6,000×); Webb's is NASA's own, the rest are
+   built by hand to published overall sizes, with fittings placed by eye.
    The stars and Milky Way are real and in their true places, but brightened. The location cards
    state all of this through `SCALE_NOTE` in `main.js`, built from those constants — keep that
    link intact — and say the roll about the Sun line is illustrative. Hubble's and Fermi's also say
-   that Earth's finest detail is generated (`NEAR_EARTH_NOTE`). (The L2 view used to draw Earth ~9× at every zoom; that swallowed
+   that Earth's finest detail is generated and that the craft stays lit in Earth's shadow
+   (`NEAR_EARTH_NOTE`). (The L2 view used to draw Earth ~9× at every zoom; that swallowed
    Hubble's and Fermi's orbits at 1.08 R, which is why the views were once separate.)
 
 7. **Rocket ground tracks are computed, never presented as tracked.** No public live telemetry
@@ -109,8 +111,10 @@ Do not undo these without a deliberate reason. Each exists because the alternati
 - **Fermi is not in Horizons** (lookup finds only asteroid 8103 Fermi). It comes from CelesTrak
   elements for NORAD 33053 via SGP4 (`satellite.js`, a dev/CI dependency only).
 - **CelesTrak answers repeat requests with HTTP 500 and a valid JSON body.** Judge by the body.
-- The page moves every craft (the L2 ones too) along its arc by the **scene clock** and hides
-  it outside the arc — never extrapolate. An L2 craft is on the clock only while the
+- The page moves every craft (the L2 ones too) along its arc by the **scene clock** and
+  never extrapolates. Off its arc in real time, an Earth orbiter waits at its last known position
+  and the page dates it (`heldAt`); hiding it took its close-up away once the seed ran out. In a
+  time-lapse it is hidden. An L2 craft is on the clock only while the
   snapshot's `sunArc` also reaches it (L2 follows the Sun); otherwise, in real time, it stands
   at its snapshot position and its tiles keep the snapshot's figures. The committed seed's Sun
   stops months before its JWST arc does — clocking the craft alone put it against an L2 from
@@ -250,10 +254,27 @@ Do not undo these without a deliberate reason. Each exists because the alternati
   would be wrong; without them the "Moon's distance" ring shows instead, as it does on seed data.
   Its near side faces Earth to within libration, which is not modelled. The fetch is best effort:
   a failed Moon request must not cost the telescopes their refresh.
+- **The hand-built telescopes share one kit, `craftKit.js`**: metres everywhere, texture
+  coordinates included, one mesh per finish. `Assembly.build()` centres each model on its middle,
+  which is what the camera turns about. Foil is a normal map of sharp creases with pillows between;
+  flat facets looked like galvanised steel and plain folds like water.
+- **Models are built one at a time after load** (`_buildModels`), the selected one first and the
+  rest at rest, and kept across data refreshes (`_models`). Until then `reach` in `BODIES` stands in
+  for a model's size: update it if a model's overall size changes.
+- **Only the craft nearest the camera gets its own light** (`_lightModels`, `craftLight.js`): what
+  its foil reflects (Milky Way, Sun, and Earth filling half the sky in low orbit) and the shadows it
+  casts on itself. The model pass draws with that craft at the origin, because shadows are worked
+  out in world space in 32 bits, too coarse 1,500 units out. The shadow map is redrawn only when the
+  craft turns.
+- **The near plane is never under 4e-7 of the far plane** (`_fitDepth`). Below that, rounding clips
+  points near the far end at random: black hexagons in the Milky Way behind small craft.
+- **`_closeUpDir` scores angles instead of assuming one.** The Sun and Earth can be any way round an
+  Earth orbiter; a fixed rule caught Hubble's arrays edge-on against empty sky.
 - **Webb's cold side is lit by almost nothing**, so its mirror and shadowed foil get their look
   from an environment baked in `webb.js`: the real sky plus its own sunshield. It is rebaked only
   when the attitude moves by 2°. Mirror normals are computed from the 15.88 m radius of curvature,
-  as the file's own are faceted. `webb.js` is imported dynamically — keep it out of the main
+  as the file's own are faceted, about a centre at y = 3.375 m in the file (`PRIMARY`); the 18
+  segments are told apart in the shader. `webb.js` is imported dynamically — keep it out of the main
   chunk: with the Draco decoder and model it is 1.3 MB nothing should wait for.
 
 **CSS**

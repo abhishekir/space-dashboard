@@ -167,8 +167,9 @@ its true place, brightness order and colour, over NASA's map of the Milky Way.
 
 **Illustrative:** the telescopes are drawn at one shared scale, about 6,000× life size (at true
 scale Webb's 6.5 m mirror is far below one pixel at a 1.2-million-km viewing distance). Webb is
-NASA's own 3D model with finishes chosen to look like photographs of it; the others are simplified
-models built from published dimensions. Each holds its real Sun-facing attitude, but its roll
+NASA's own 3D model with finishes chosen to look like photographs of it; the others are built
+by hand to published overall sizes, with layout and finishes taken from photographs and fittings
+placed by eye. Each holds its real Sun-facing attitude, but its roll
 about the Sun line is a fixed choice, not the current pointing. The sky is much brighter than an
 eye or camera would see it beside a sunlit spacecraft. Behind the rocket models, the sky's angle
 is chosen for the view; in *Flight profile* it is the sky at the launch time.
@@ -211,7 +212,9 @@ src/
     common.js                  Earth, Moon, labels, thick lines, bloom, env map, overlay pass
     textures.js                loads the maps, unpacked off the main thread
     sky.js                     the real stars and Milky Way, and their turn into Earth-fixed axes
-    models.js                  JWST, Roman, Euclid models + Sun-facing attitude
+    craftKit.js                foil, solar cells, panels and shapes the hand-built telescopes share
+    craftLight.js              what a telescope reflects up close, and the shadows it casts
+    models.js                  Roman and Euclid models, a stand-in Webb, Sun-facing attitude
     webb.js                    NASA's detailed Webb model, its finishes and reflections (lazy)
     orbitModels.js             Hubble, Chandra, TESS, Fermi models
     rockets.js                 Falcon 9, Falcon Heavy, Starship models

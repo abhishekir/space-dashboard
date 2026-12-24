@@ -331,6 +331,25 @@ across 900px, Back/Forward and deep links, touch, the time-lapse across tabs, se
 files. **Not tested: Safari, Firefox, a real phone, or a slow GPU** — the governor was checked by
 simulation.
 
+## 2026-12-24 — Close-ups that never vanish, and new telescope models
+
+- **Fixed: the tabs for Hubble, TESS, Chandra and Fermi opened on the wide view.** The committed
+  seed's ephemerides ran out between 8 and 22 December 2026, and a craft with no current position was
+  hidden, taking its close-up with it. `main` did the same. They now wait at their last known
+  position, dated on the clock and the tiles, except in a time-lapse. A live snapshot looks 16 days
+  ahead, so a deployed site only gets there if the refresh stops for that long.
+- **Hubble, Chandra, TESS, Fermi, Roman and Euclid are rebuilt by hand** (`craftKit.js`): 13,000 to
+  44,000 triangles each in 11 to 17 draw calls. Webb keeps NASA's model, with 18 separate mirror
+  segments, a smoother sunshield and real solar cells; its mirror's centre was 80 cm off.
+- **Light**: craft cast shadows on themselves and reflect the Milky Way, the Sun and Earth.
+- **Fixed**: black hexagons in the sky behind small craft up close; close-ups that caught the solar
+  arrays edge-on; an uncaught error when a rocket tab was opened while its shaders were still
+  compiling (`compileShaders` replaces three's `compileAsync`).
+
+Still 60 fps on an M5 Pro in Chromium; the models add one 67 ms frame after the opening flight.
+**Not tested: Safari, Firefox, a real phone, or a slow GPU.** The seed is out of date:
+`npm run fetch:telescopes` gives a local copy live data.
+
 ## Open decisions for the user
 
 1. **Refresh cadence.** Currently 30 minutes. Hourly halves the deploy count if that ever

@@ -118,11 +118,12 @@ function renderFeed(container, items, emptyMessage) {
 const SCALE_NOTE = `In the 3D view Earth and the Moon are drawn at true size, enlarged only when you zoom out so far `
   + `that they would be under ${EARTH_MIN_PX * 2} and ${MOON_MIN_PX * 2} pixels across. All seven telescopes are models about `
   + `${nf(Math.round(ORBIT_CRAFT_EXAGGERATION / 1000) * 1000)}× life size, at one shared scale, so they are true to `
-  + `each other; from farther out a fixed-size marker shows where each is. The stars and the Milky Way are real and in `
+  + `each other. Webb's is NASA's own; the rest are built to published overall sizes, with fittings placed by eye. From farther out a fixed-size marker shows where each is. The stars and the Milky Way are real and in `
   + `their true places, brightened to show on a screen.`;
 
 /** For the two telescopes seen against Earth from close up (DETAIL_GLSL in common.js). */
-const NEAR_EARTH_NOTE = 'Earth is NASA imagery, not today\'s weather; detail finer than its 10 to 20 km pixels is generated.';
+const NEAR_EARTH_NOTE = 'Earth is NASA imagery, not today\'s weather; detail finer than its 10 to 20 km pixels is generated. '
+  + 'The telescope stays lit even where it crosses Earth\'s shadow.';
 
 /** Write a stat tile's value and sub line in place. */
 function setTile(tile, value, unit, sub) {
@@ -211,7 +212,7 @@ function renderJWST(tele, news) {
   document.getElementById('jwst-location-note').textContent =
     `Position from JPL Horizons (NAIF ${b.naifId}), ecliptic J2000, geocentric; the craft moves along that `
     + `ephemeris by the clock. ${SCALE_NOTE} Webb holds its required attitude, shield square-on to the Sun; `
-    + `the roll about that line is illustrative. Its mirror reflects the real sky, brightened. Positions and paths are real.`;
+    + `the roll about that line is illustrative. Its mirror reflects the real sky, brightened, and the joints between its segments are drawn wider than they are. Positions and paths are real.`;
 
   kvRows(document.getElementById('jwst-mission'), [
     ['Status', 'Operational — science operations since July 2022'],
@@ -544,7 +545,11 @@ function tickOrbiters() {
     }
     const r = p.length();
     const d = distance(ORBITERS[key].low ? r - EARTH_MEAN_RADIUS_KM : r);
-    const when = space.rate === 1 ? 'now' : 'at the time shown';
+    // Past its ephemeris the craft waits where it last was (SpaceScene.update);
+    // these are that moment's figures, so they carry its date.
+    const held = space.heldAt(key);
+    const when = held != null ? `last known, ${utc(new Date(held).toISOString())}`
+      : space.rate === 1 ? 'now' : 'at the time shown';
     set(t.live, d.value, d.unit, ORBITERS[key].low
       ? `Above mean sea level, ${when}`
       : `From Earth's centre, ${when} · ${nf(r / 384400 * 100, 0)}% of the Moon's distance`);
@@ -929,6 +934,7 @@ function showRocket(key) {
  * Earth orbiters, months of arc at L2), and loops back to now at the end. Off
  * again, everything snaps back to its real-time position.
  */
+const NO_FUTURE = 'Time-lapse needs a fresh snapshot';
 const tl = {
   root: document.getElementById('timelapse'),
   all: document.getElementById('tl-all'),
@@ -946,7 +952,8 @@ function setTimeLapse(on) {
   if (!space) return;
   if (on && !space.setTimeScale(tl.rate)) {
     tl.toggle.disabled = true;
-    tl.clock.textContent = 'No ephemeris ahead in this snapshot to play forward';
+    tl.toggle.title = NO_FUTURE;
+    tickTimeLapse(true);
     return;
   }
   if (!on) space.setTimeScale(1);
@@ -973,10 +980,15 @@ function tickTimeLapse(force = false) {
   const nowMs = performance.now();
   if (!force && nowMs - tl.shownAt < 120) return;
   tl.shownAt = nowMs;
-  if (!space || tl.toggle.disabled) return;
+  if (!space?.data) return;
   const sim = space.simNow();
   if (!tl.on) {
-    tl.clock.textContent = `Real time · ${utc(new Date(sim).toISOString())}`;
+    // The view has to say so itself when it isn't showing the present: on a
+    // phone the tiles that date the position are below the fold.
+    const held = space.focus === 'all'
+      ? Object.keys(BODIES).some((k) => space.heldAt(k) != null) && 'Old snapshot · each craft where it last was'
+      : space.heldAt(space.focus) != null && `Last known position · ${utc(new Date(space.heldAt(space.focus)).toISOString())}`;
+    tl.clock.textContent = held || (tl.toggle.disabled ? NO_FUTURE : `Real time · ${utc(new Date(sim).toISOString())}`);
     return;
   }
   // Year dropped: the loop is at most ~16 days long, and the full form overflows a phone.
@@ -1003,6 +1015,7 @@ function showTimeLapseFor(tab) {
   tl.root.hidden = !isSpace(tab);
   if (isSpace(tab)) tl.root.style.setProperty('--accent', `#${BODIES[tab].color.toString(16).padStart(6, '0')}`);
   syncAllButton();
+  tickTimeLapse(true); // its text can differ by telescope, and with it its size
   syncCovered();
 }
 
@@ -1016,6 +1029,8 @@ tl.all.addEventListener('click', () => {
   if (!space) return;
   space.applyFocus(space.focus === 'all' ? activeTab : 'all');
   syncAllButton();
+  tickTimeLapse(true);
+  syncCovered();
 });
 
 /** `push` adds a history entry so Back returns to the previous tab. */
@@ -1125,8 +1140,7 @@ async function boot() {
   const w = space.lapseWindow();
   if (!w || w.end - w.start < 2 * 3600000) {
     tl.toggle.disabled = true;
-    tl.toggle.title = 'This snapshot has no ephemeris ahead to play forward';
-    tl.clock.textContent = 'Time-lapse needs a fresh snapshot';
+    tl.toggle.title = NO_FUTURE;
   }
   tickTimeLapse(true);
   for (const stop of stopCountdowns) stop();

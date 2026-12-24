@@ -6,6 +6,7 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import dracoWasm from 'three/examples/jsm/libs/draco/gltf/draco_decoder.wasm?url';
 import dracoWrapper from 'three/examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js?url';
 import { CRAFT_SCALE } from './models.js';
+import { crinkleNormalMap, finishes as craftFinishes } from './craftKit.js';
 
 /**
  * NASA's own model of Webb (NASA 3D Resources, "James Webb Space Telescope
@@ -20,62 +21,19 @@ import { CRAFT_SCALE } from './models.js';
  */
 const MODEL_URL = '/models/jwst.glb';
 
-/** Tileable creased-foil normal map: many shallow folds laid over each other. */
-function crinkleNormalMap(size = 512) {
-  // Fixed sequence, so the foil doesn't change between visits.
-  let seed = 7;
-  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  const folds = Array.from({ length: 34 }, (_, i) => {
-    const f = 2 + Math.floor((i / 34) * 24);
-    // Whole cycles across the tile in both directions, or the edges don't meet.
-    const a = rnd() * Math.PI * 2;
-    return { kx: Math.round(Math.cos(a) * f), ky: Math.round(Math.sin(a) * f), ph: rnd(), amp: 1 / (1.5 + f) };
-  });
-  const tri = (x) => Math.abs((x - Math.floor(x)) * 2 - 1); // floor, not %: a third of the time
-  const h = new Float32Array(size * size);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const u = x / size, w = y / size;
-      const bend = 0.010 * Math.sin(2 * Math.PI * (u * 2 + w)) + 0.007 * Math.sin(2 * Math.PI * (w * 3 - u));
-      let v = 0;
-      for (const f of folds) v += f.amp * tri(f.kx * (u + bend) + f.ky * (w - bend) + f.ph);
-      h[y * size + x] = v;
-    }
-  }
-  const data = new Uint8Array(size * size * 4);
-  const at = (x, y) => h[((y + size) % size) * size + ((x + size) % size)];
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const dx = (at(x - 1, y) - at(x + 1, y)) * size * 0.055;
-      const dy = (at(x, y - 1) - at(x, y + 1)) * size * 0.055;
-      const l = Math.hypot(dx, dy, 1);
-      const k = (y * size + x) * 4;
-      data[k] = (dx / l) * 127.5 + 127.5;
-      data[k + 1] = (dy / l) * 127.5 + 127.5;
-      data[k + 2] = (1 / l) * 127.5 + 127.5;
-      data[k + 3] = 255;
-    }
-  }
-  const t = new THREE.DataTexture(data, size, size);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.magFilter = THREE.LinearFilter;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true;
-  t.anisotropy = 8;
-  t.needsUpdate = true;
-  return t;
-}
-
-/** UVs laid flat over the shield, one tile every `metres`, for the crinkle. */
-function planarUVs(geometry, metres) {
+/** UVs laid flat over the shield, one tile every `across` by `along` metres. */
+function planarUVs(geometry, [across, along]) {
   const p = geometry.attributes.position;
   const uv = new Float32Array(p.count * 2);
   for (let i = 0; i < p.count; i++) {
-    uv[i * 2] = p.getX(i) / metres;
-    uv[i * 2 + 1] = p.getZ(i) / metres;
+    uv[i * 2] = p.getX(i) / across;
+    uv[i * 2 + 1] = p.getZ(i) / along;
   }
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
+
+/** The primary in the file's frame: boresight +Z, 18 hexagons on a 1.25 m grid round (0, 3.375). */
+const PRIMARY = { y: 3.375, curvature: 15.88, pitch: 1.25 };
 
 /**
  * True optical normals for the primary. The file's facets are fine as painted
@@ -86,9 +44,9 @@ function planarUVs(geometry, metres) {
 function polishPrimary(geometry) {
   const p = geometry.attributes.position;
   const n = geometry.attributes.normal;
-  const R = 15.88, cx = 0, cy = 4.17; // file frame: boresight +Z, mirror centre
+  const R = PRIMARY.curvature;
   for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i) - cx, y = p.getY(i) - cy;
+    const x = p.getX(i), y = p.getY(i) - PRIMARY.y;
     if (n.getZ(i) < 0.8 || Math.hypot(x, y) > 3.5 || p.getZ(i) > 2.2) continue;
     const l = Math.hypot(x, y, R);
     n.setXYZ(i, -x / l, -y / l, R / l);
@@ -97,19 +55,68 @@ function polishPrimary(geometry) {
 }
 
 /**
+ * Eighteen mirrors rather than one: a dark joint round each, and each aimed a
+ * hair differently, so it catches its own piece of sky as they do in
+ * photographs. The real gaps are 7 mm and the real misalignment is nanometres;
+ * neither would show, so both are overdone.
+ */
+function segmented(material) {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vSeg; varying vec3 vSegN; varying vec3 vSegX; varying vec3 vSegY;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vSeg = position; vSegN = normal;
+        vSegX = normalize(normalMatrix * vec3(1.0, 0.0, 0.0)); vSegY = normalize(normalMatrix * vec3(0.0, 1.0, 0.0));`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vSeg; varying vec3 vSegN; varying vec3 vSegX; varying vec3 vSegY;
+        // Offset from the middle of the hexagon p is in (flat sides up and down, pitch 1), and that middle.
+        vec4 hexagon(vec2 p) {
+          vec2 s = vec2(1.7320508, 1.0);
+          vec2 a = round(p / s) * s, b = (round(p / s - 0.5) + 0.5) * s;
+          vec2 m = dot(p - a, p - a) < dot(p - b, p - b) ? a : b;
+          return vec4(p - m, m);
+        }
+        vec4 seg; float onMirror; float toJoint;`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        seg = hexagon((vSeg.xy - vec2(0.0, ${PRIMARY.y})) / ${PRIMARY.pitch.toFixed(2)});
+        onMirror = step(0.7, normalize(vSegN).z) * step(vSeg.z, 2.2);
+        vec2 h = abs(seg.xy);
+        toJoint = (0.5 - max(h.y, h.x * 0.8660254 + h.y * 0.5)) * ${PRIMARY.pitch.toFixed(2)};
+        float px = fwidth(toJoint);
+        diffuseColor.rgb *= 1.0 - onMirror * 0.93 * (1.0 - smoothstep(0.016, 0.016 + 1.5 * px, toJoint)) * clamp(0.03 / px, 0.35, 1.0);
+        diffuseColor.rgb *= 1.0 + onMirror * 0.22 * (fract(sin(dot(seg.zw, vec2(12.9898, 78.233))) * 43758.5453) - 0.5);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {
+          vec2 tilt = fract(sin(vec2(dot(seg.zw, vec2(39.35, 11.13)), dot(seg.zw, vec2(73.16, 52.24)))) * 24634.6345) - 0.5;
+          // Edges are rounded over the last few centimetres and pick up a rim of light.
+          vec2 lip = normalize(seg.xy + 1e-5) * (1.0 - smoothstep(0.0, 0.07, toJoint)) * 0.35;
+          normal = normalize(normal + onMirror * (vSegX * (tilt.x * 0.09 + lip.x) + vSegY * (tilt.y * 0.09 + lip.y)));
+        }`);
+  };
+  return material;
+}
+
+/**
  * Finishes by the file's material names, first match wins. `cold` parts live
  * in the sunshield's shadow and reflect the sky baked by `bakeColdSky`; the
  * rest see the Sun.
  */
-function finishFor(name, crinkle) {
+function finishFor(name, crinkle, cells) {
   const std = (o) => new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, ...o });
-  const foil = { normalMap: crinkle, normalScale: new THREE.Vector2(0.13, 0.13) }; // held taut: creased, not crumpled
-  if (/TopReflector|gold-fl/.test(name)) return { cold: true, shine: 1.7, polish: true, mat: std({ color: 0xffc75a, metalness: 1, roughness: 0.07 }) };
-  if (/FoilLayer5|FoilBasePanel|bottom-box/.test(name)) return { mat: std({ color: 0xbd9fbe, metalness: 0.9, roughness: 0.36, ...foil, normalScale: new THREE.Vector2(0.08, 0.08) }), uv: 5 };
-  if (/FoilLayer/.test(name)) return { cold: true, mat: std({ color: 0xe9e7ee, metalness: 0.95, roughness: 0.3, ...foil }), uv: 5 };
+  // The gold lining of the central cone lies on its black skin, and flickered through it.
+  const behind = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 };
+  // Five membranes pulled tight from their corners: long shallow creases down
+  // the length of the shield. Even crinkling made it look like rippled water.
+  const taut = (k) => ({ normalMap: crinkle, normalScale: new THREE.Vector2(k, k) });
+  const pulled = [3.4, 17];
+  if (/TopReflector|gold-fl/.test(name)) return { cold: true, shine: 1.7, polish: true, mat: segmented(std({ color: 0xffc75a, metalness: 1, roughness: 0.07, ...behind })) };
+  if (/FoilLayer5|FoilBasePanel|bottom-box/.test(name)) return { mat: std({ color: 0xa684a9, metalness: 0.9, roughness: 0.36, ...taut(0.06) }), uv: pulled };
+  if (/FoilLayer/.test(name)) return { cold: true, mat: std({ color: 0xe2e0ea, metalness: 0.95, roughness: 0.26, ...taut(0.09) }), uv: pulled };
   if (/mirror/.test(name)) return { mat: std({ color: 0xe6ebf2, metalness: 1, roughness: 0.12 }) };
   if (/gold|bronze/.test(name)) return { mat: std({ color: 0xd9a441, metalness: 1, roughness: 0.3 }) };
-  if (/SolarPanel/.test(name)) return { mat: std({ color: 0x24397f, metalness: 0.5, roughness: 0.28 }) };
+  if (/SolarPanel/.test(name)) return { mat: cells, uv: [1, 1] };
   if (/instrument-silverfoil/.test(name)) return { cold: true, mat: std({ color: 0x5b5d66, metalness: 0.8, roughness: 0.42 }) };
   if (/silver/.test(name)) return { mat: std({ color: 0xd2d4dc, metalness: 0.85, roughness: 0.35 }) };
   if (/bracket/.test(name)) return { cold: true, mat: std({ color: 0x3a3c45, metalness: 0.5, roughness: 0.5 }) };
@@ -137,12 +144,13 @@ export function loadWebb() {
     draco.dispose(); // its worker has nothing left to do
 
     const crinkle = crinkleNormalMap();
+    const cells = craftFinishes().cellsBlack;
     const cold = new Set();
     const finishes = new Map();
     gltf.scene.traverse((o) => {
       if (!o.isMesh) return;
       const name = o.material.name;
-      if (!finishes.has(name)) finishes.set(name, finishFor(name, crinkle));
+      if (!finishes.has(name)) finishes.set(name, finishFor(name, crinkle, cells));
       const f = finishes.get(name);
       o.material.dispose();
       o.material = f.mat;
@@ -156,6 +164,8 @@ export function loadWebb() {
     const turned = new THREE.Group();
     turned.add(gltf.scene);
     turned.rotation.y = Math.PI / 2;
+    // Centred on its middle, as the others are: the camera turns about it.
+    new THREE.Box3().setFromObject(turned).getCenter(turned.position).negate();
     const model = new THREE.Group();
     model.add(turned);
     model.scale.setScalar(CRAFT_SCALE);

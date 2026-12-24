@@ -594,8 +594,13 @@ export function setLayer(object, layer) {
  * its own target, so the screen buffer holds nothing useful. Models therefore
  * occlude each other correctly but always draw over the bloomed scene — fine
  * here, since nothing in either scene sits in front of a spacecraft.
+ *
+ * `origin`: draw the models with the world shifted so that this point is zero.
+ * Shadows are worked out in world space at the GPU's 32-bit precision, which
+ * near L2, 1,500 units out, is a thousandth of a telescope: enough to break
+ * them up. `shadows` redraws the shadow map in the same pass.
  */
-export function renderOverlay(renderer, scene, camera) {
+export function renderOverlay(renderer, scene, camera, { origin = null, shadows = false } = {}) {
   const mask = camera.layers.mask;
   const background = scene.background;
   const autoClear = renderer.autoClear;
@@ -605,7 +610,17 @@ export function renderOverlay(renderer, scene, camera) {
   renderer.setRenderTarget(null);
   renderer.clearDepth();
   camera.layers.set(MODEL_LAYER);
+  const from = origin && camera.position.clone();
+  if (origin) {
+    scene.position.copy(origin).negate();
+    camera.position.sub(origin);
+  }
+  if (shadows) renderer.shadowMap.needsUpdate = true;
   renderer.render(scene, camera);
+  if (origin) {
+    scene.position.set(0, 0, 0);
+    camera.position.copy(from);
+  }
   renderer.clearDepth();
   camera.layers.set(LABEL_LAYER);
   renderer.render(scene, camera);
@@ -820,6 +835,19 @@ export function disposeObject(root) {
   });
 }
 
+/**
+ * Compile an object's shaders without holding the page, for lights in `scene`.
+ *
+ * In place of three's own compileAsync, which throws, and never settles, if one
+ * of the materials is disposed while it waits: opening a rocket tab during the
+ * warm-up did exactly that.
+ */
+export async function compileShaders(renderer, object, camera, scene = null) {
+  const waiting = [...renderer.compile(object, camera, scene)];
+  const busy = (m) => renderer.properties.get(m).currentProgram?.isReady() === false;
+  while (waiting.some(busy)) await new Promise((done) => { setTimeout(done, 10); });
+}
+
 /** Fade a trajectory from transparent at its oldest point to full at its newest. */
 export function gradientColors(points, colorFrom, colorTo) {
   const a = new THREE.Color(colorFrom);
@@ -974,19 +1002,23 @@ export function createSpaceEnvironment(renderer, {
  * `xBias` shifts the framing horizontally via setViewOffset, because on desktop
  * the left third of the screen is covered by the reading panel — content
  * centred in the canvas is not centred in the *visible* canvas.
+ *
+ * With `center` and `radius` the subject's size is taken as given: a model
+ * still being built has none of its own yet.
  */
-export function frameObjects(camera, controls, objects, { padding = 1.25, xBias = 0, aspectW, aspectH, center = null } = {}) {
+export function frameObjects(camera, controls, objects, { padding = 1.25, xBias = 0, aspectW, aspectH, center = null, radius = null } = {}) {
+  const known = center && radius;
   const box = new THREE.Box3();
-  for (const o of objects) {
+  for (const o of known ? [] : objects) {
     if (!o) continue;
     const b = new THREE.Box3().setFromObject(o);
     if (b.isEmpty()) continue;
     box.union(b);
   }
-  if (box.isEmpty()) return null;
+  if (box.isEmpty() && !known) return null;
 
-  const sphere = box.getBoundingSphere(new THREE.Sphere());
-  if (center) {
+  const sphere = known ? new THREE.Sphere(center.clone(), radius) : box.getBoundingSphere(new THREE.Sphere());
+  if (center && !known) {
     // A fixed pivot (the selected spacecraft): orbit and zoom happen around
     // it, so the fit has to reach the farthest subject from *that* point, not
     // from the middle of the group.

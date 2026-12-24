@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
   attachSmoothZoom, fitLineWidths, createEarth, createGlowSprite, createLabel, renderOverlay, MODEL_LAYER, setLayer,
   makeThickLine, gradientColors, createComposer, createSpaceEnvironment, frameObjects,
-  createFlow, sunDirectionEarthFixed, disposeObject,
+  createFlow, sunDirectionEarthFixed, disposeObject, compileShaders,
 } from './common.js';
 import { createSky, eclipticToEarthFixed, GALACTIC_CENTRE, GALACTIC_POLE } from './sky.js';
 import { buildStarship, buildFalcon9, buildFalconHeavy } from './rockets.js';
@@ -506,10 +506,10 @@ export class RocketScene {
     // Shaders depend on where they draw to and which lights they see: the
     // scene goes to the composer's target, the vehicle straight to the canvas.
     renderer.setRenderTarget(this.composer.readBuffer);
-    const jobs = [renderer.compileAsync(this.scene, camera)];
+    const jobs = [compileShaders(renderer, this.scene, camera)];
     renderer.setRenderTarget(null);
     camera.layers.set(MODEL_LAYER);
-    jobs.push(renderer.compileAsync(this.stack, camera, this.scene));
+    jobs.push(compileShaders(renderer, this.stack, camera, this.scene));
     camera.layers.mask = mask;
     await Promise.all(jobs);
 
