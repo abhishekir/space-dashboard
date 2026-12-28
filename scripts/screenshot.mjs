@@ -188,7 +188,46 @@ async function main() {
     if (covered.length) failures.push(`${tab.id}: footer overlaps ${covered.join(', ')}`);
   }
 
-  // The rocket scene has a second 3D mode worth capturing. Every rocket panel
+  // Fly each rocket: every chapter, two thirds of the way in, where the events
+  // are. A shader that fails or a sum that comes out NaN shows here as a blank
+  // picture or a blank readout. Reduced motion holds the show still for it.
+  for (const id of ['falcon9', 'falconheavy', 'starship']) {
+    await page.click(`#tab-${id}`);
+    await page.click('.panel.is-active .seg[data-mode="flight"]');
+    const flies = await page.evaluate(() => !document.getElementById('fl-root').hidden);
+    const note = await page.textContent('.panel.is-active [id$="view-note"]');
+    if (!flies) {
+      // Right when the feed has no event times, and then the note says so.
+      if (!/nothing to fly/.test(note)) failures.push(`${id}: no launch controls, and no word of why`);
+      continue;
+    }
+    const names = await page.$$eval('#fl-chapters .fl-chapter-name', (n) => n.map((e) => e.textContent));
+    if (names.length < 3) failures.push(`${id}: only ${names.length} chapters to the launch`);
+    for (let i = 0; i < names.length; i++) {
+      const bar = page.locator('#fl-chapters .fl-bar').nth(i);
+      const { width } = await bar.boundingBox();
+      await bar.click({ position: { x: width * 0.66, y: 1 }, force: true });
+      await page.waitForTimeout(1800);
+      const at = await page.evaluate(() => ({
+        chapter: [...document.querySelectorAll('#fl-chapters .fl-chapter')].findIndex((b) => b.classList.contains('is-active')),
+        clock: document.getElementById('fl-clock').textContent,
+        height: document.getElementById('fl-height').textContent,
+        speed: document.getElementById('fl-speed').textContent,
+      }));
+      const what = `${id} launch, ${names[i]}`;
+      if (at.chapter !== i) failures.push(`${what}: chapter ${at.chapter} is showing instead`);
+      if (!/^T[+−]\d\d:\d\d:\d\d$/.test(at.clock)) failures.push(`${what}: clock reads "${at.clock}"`);
+      // Heights are left blank ("–") only where nothing published fixes them.
+      for (const k of ['height', 'speed']) if (!/^(–|—|[\d.,]+)$/.test(at[k])) failures.push(`${what}: ${k} reads "${at[k]}"`);
+      // An empty frame is a few hundred bytes once compressed; the plainest sky is thousands.
+      const shot = await page.screenshot({ clip: { x: 660, y: 130, width: 860, height: 480 } });
+      if (shot.length < 6000) failures.push(`${what}: the picture is blank`);
+      await page.screenshot({ path: join(OUT, `${id}-launch-${i + 1}.png`) });
+      console.log(`  ✓ ${id}-launch-${i + 1}.png  ${names[i]}: ${at.clock} ${at.height} up, ${at.speed} km/h`);
+    }
+  }
+
+  // The rocket scene has two more 3D modes worth capturing. Every rocket panel
   // has the same toggle, so scope the click to the visible one.
   for (const id of ['falcon9', 'starship']) {
     await page.click(`#tab-${id}`);
@@ -198,6 +237,10 @@ async function main() {
     console.log(`  ✓ ${id}-profile.png`);
   }
   await page.click('.panel.is-active .seg[data-mode="vehicle"]');
+  await page.waitForTimeout(3000);
+  await page.screenshot({ path: join(OUT, 'starship-vehicle.png') });
+  console.log('  ✓ starship-vehicle.png');
+  await page.click('.panel.is-active .seg[data-mode="flight"]');
 
   // Did data actually load, or is the page showing seed/empty state?
   const freshness = await page.evaluate(
@@ -208,16 +251,18 @@ async function main() {
 
   // Mobile breakpoint — a different layout path, so it needs its own check.
   await page.setViewportSize({ width: 414, height: 896 });
-  await page.click('#tab-jwst');
-  await page.waitForTimeout(2500);
-  await page.screenshot({ path: join(OUT, 'mobile-jwst.png') });
-  console.log('  ✓ mobile-jwst.png');
+  for (const id of ['jwst', 'starship']) {
+    await page.click(`#tab-${id}`);
+    await page.waitForTimeout(2500);
+    await page.screenshot({ path: join(OUT, `mobile-${id}.png`) });
+    console.log(`  ✓ mobile-${id}.png`);
 
-  // A horizontal scrollbar at phone width is always a layout bug.
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  );
-  if (overflow > 2) failures.push(`horizontal overflow at 414px: ${overflow}px`);
+    // A horizontal scrollbar at phone width is always a layout bug.
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    if (overflow > 2) failures.push(`${id}: horizontal overflow at 414px: ${overflow}px`);
+  }
 
   for (const a of missingAssets) failures.push(a);
 

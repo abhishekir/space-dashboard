@@ -15,6 +15,17 @@ The sandbox could not reach the APIs (egress policy, 403 on CONNECT, `example.co
 too — it is a default-deny allowlist, nothing to do with these hosts). The fetchers were run on
 a GitHub Actions runner instead, via `workflow_dispatch`.
 
+**2026-12-25 update — the rocket tabs fly launches.** Each opens on a launch simulator that replays
+missions from the feed in chapters (liftoff to orbit, payload deployment, booster and ship recovery).
+It was checked by eye on the live snapshot of 2026-12-24 as well as the committed seed: Starship
+flights 14–16 (sea, ship catch, both catches), Falcon 9 to drone ship and landing zone, with Dragon,
+Starlinks and a satellite, by day and before dawn, and Falcon Heavy with side boosters landing apart and together. Its rules and traps are
+in `CLAUDE.md` under *The launch simulator*.
+
+Still by hand: `PLACES` in `sites.js` has to be extended when SpaceX opens a new landing zone (without
+it the booster still lands, but the launch pad is not drawn in the distance). Cargo ships other than
+Dragon, Cygnus say, are drawn as the generic satellite, and the page's note calls them stand-ins.
+
 ---
 
 ## What exists

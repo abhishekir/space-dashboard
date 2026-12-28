@@ -31,7 +31,7 @@ const DEG = Math.PI / 180;
  * them. Mipmaps average it away to nothing from farther out, by themselves.
  */
 let detailNoise = null;
-function loadDetailNoise(maxAniso = 1) {
+export function loadDetailNoise(maxAniso = 1) {
   if (detailNoise) return detailNoise;
   const N = 256;
   let seed = 11; // fixed, so the clouds don't change between visits
@@ -71,7 +71,7 @@ function loadDetailNoise(maxAniso = 1) {
 }
 
 /** GLSL: `earthDetail(uv, warp)` returns tone in ±0.5 and a small UV offset. */
-const DETAIL_GLSL = /* glsl */ `
+export const DETAIL_GLSL = /* glsl */ `
   uniform sampler2D uNoise;
   float earthDetail(vec2 uv, out vec2 warp) {
     vec2 p = uv * vec2(2.0, 1.0);
@@ -83,7 +83,7 @@ const DETAIL_GLSL = /* glsl */ `
   }`;
 
 let earthTextures = null;
-function loadEarthTextures(maxAniso = 1) {
+export function loadEarthTextures(maxAniso = 1) {
   if (earthTextures) return earthTextures;
   const ready = { value: 0 };
   let pending = 3;

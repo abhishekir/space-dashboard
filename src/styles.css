@@ -167,6 +167,234 @@ a:hover { text-decoration: underline; }
 .tl-clock strong { color: var(--ink); font-weight: 560; }
 .tl-clock span { white-space: nowrap; }
 
+/* ----------------------------- Launch ----------------------------- */
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* Over the 3D view, beside the reading panel. Only its controls take the pointer:
+   everything between them belongs to the scene. */
+.fl {
+  position: absolute;
+  inset: 0 0 0 calc(var(--panel-w) + 22px);
+  z-index: 2;
+  pointer-events: none;
+  color: var(--ink);
+}
+.fl[hidden] { display: none; }
+.fl button, .fl select, .fl-track { pointer-events: auto; }
+.fl-top {
+  position: absolute;
+  top: calc(var(--topbar-h) + 14px);
+  right: 22px;
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+.fl-bottom {
+  position: absolute;
+  left: 22px; right: 22px;
+  /* Clear of the credits, which are two lines on most desktops. */
+  bottom: 70px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fl-opt, .fl-mission, .fl-play, .fl-follow {
+  appearance: none;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--ink-2);
+  background: rgba(8, 11, 22, 0.72);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 7px 12px;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  transition: color .18s, background .18s, border-color .18s;
+}
+.fl-opt:hover, .fl-play:hover, .fl-follow:hover, .fl-mission:hover { color: var(--ink); border-color: rgba(255, 255, 255, 0.24); }
+.fl-opt.is-active, .fl-opt[aria-pressed="true"] {
+  color: var(--ink);
+  border-color: var(--accent);
+  background: rgba(20, 26, 48, 0.88);
+}
+.fl :is(button, select, .fl-track):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fl-icon { padding: 6px 9px; display: inline-flex; align-items: center; }
+.fl-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.fl-icon:not([aria-pressed="true"]) .fl-waves { opacity: 0.25; }
+.fl-mission { display: inline-flex; align-items: center; gap: 9px; padding: 0 12px; pointer-events: auto; }
+.fl-mission > span { font-size: 10.5px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--ink-3); }
+.fl-mission select {
+  appearance: none;
+  font: inherit;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  padding: 7px 18px 7px 0;
+  max-width: 330px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  background: linear-gradient(45deg, transparent 50%, var(--ink-2) 50%) right 5px center / 5px 5px no-repeat,
+    linear-gradient(-45deg, transparent 50%, var(--ink-2) 50%) right 0 center / 5px 5px no-repeat;
+}
+.fl-mission select option { background: #0c1120; color: var(--ink); }
+.fl.is-single .fl-mission { cursor: default; }
+.fl.is-single .fl-mission select { background: none; padding-right: 0; cursor: default; opacity: 1; }
+
+.fl-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
+.fl-say { min-width: 0; max-width: 470px; text-shadow: 0 1px 12px rgba(0, 0, 0, 0.75), 0 0 2px rgba(0, 0, 0, 0.6); }
+.fl-call { margin: 0; font-size: 25px; line-height: 1.15; font-weight: 640; letter-spacing: -0.022em; text-wrap: balance; }
+.fl-text { margin: 6px 0 0; font-size: 13px; line-height: 1.5; color: #d3daea; }
+.fl-follow { margin-top: 9px; padding: 5px 11px; font-size: 12px; color: var(--accent); text-shadow: none; }
+.fl-follow[hidden] { display: none; }
+
+.fl-readout {
+  flex: none;
+  display: grid;
+  grid-template-columns: auto auto auto;
+  gap: 0 20px;
+  padding: 11px 16px 9px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(8, 11, 22, 0.66);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  pointer-events: auto;
+}
+.fl-fig b {
+  display: block;
+  font-family: var(--mono);
+  font-size: 21px;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  min-width: 5.2ch;
+}
+.fl-time b { min-width: 11ch; color: var(--accent); }
+.fl-fig:not(.fl-time) b { min-width: 8.6ch; }
+.fl-fig small { font-size: 11.5px; font-weight: 500; color: var(--ink-2); margin-left: 4px; letter-spacing: 0; }
+.fl-fig > span { font-size: 10.5px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--ink-2); }
+.fl-tag {
+  grid-column: 1 / -1;
+  margin: 7px 0 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--ink-2);
+}
+
+/* Bars to watch, press or drag along; under each, its chapter. */
+.fl-track { border-radius: 8px; touch-action: none; }
+.fl-chapters { display: flex; gap: 5px; }
+.fl-chapter {
+  appearance: none;
+  flex: 1 1 0;
+  min-width: 0;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 560;
+  text-align: left;
+  color: #c3cbdd;
+  background: none;
+  border: 0;
+  border-radius: 7px;
+  padding: 0;
+  cursor: pointer;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9);
+}
+.fl-bar { display: block; position: relative; height: 20px; }
+.fl-bar::after {
+  content: '';
+  position: absolute;
+  inset: 8px 0;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.24);
+  transition: inset .14s;
+}
+.fl-bar i {
+  position: absolute;
+  inset: 8px 0;
+  z-index: 1;
+  border-radius: 4px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: inset .14s;
+}
+.fl-track:hover .fl-bar::after, .fl-track:hover .fl-bar i,
+.fl-track.is-scrubbing .fl-bar::after, .fl-track.is-scrubbing .fl-bar i { inset: 6px 0; }
+.fl-chapter-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fl-chapter:hover, .fl-chapter.is-active { color: #fff; }
+
+.fl-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.fl-group { display: flex; gap: 4px; }
+.fl-group .fl-opt { padding: 7px 11px; }
+.fl-play {
+  display: inline-flex; align-items: center; gap: 9px;
+  min-width: 96px;
+  color: #10141f;
+  background: var(--accent);
+  border-color: transparent;
+}
+.fl-play:hover { color: #000; filter: brightness(1.1); border-color: transparent; }
+.fl-play i { flex: none; width: 0; height: 0; border-left: 10px solid currentColor; border-top: 6px solid transparent; border-bottom: 6px solid transparent; }
+.fl-play[data-state="pause"] i { width: 10px; height: 12px; border: 0 solid currentColor; border-width: 0 3.5px; }
+.fl-play[data-state="replay"] i {
+  width: 11px; height: 11px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+}
+.fl-hint { font-size: 11.5px; color: #b6bfd3; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9); }
+
+/* The other stage, once it is too small to see. */
+.fl-other {
+  position: absolute;
+  top: 0;
+  left: calc(-1 * (var(--panel-w) + 22px)); /* its place is worked out on the whole canvas */
+  width: 0; height: 0;
+  padding: 0; border: 0;
+  background: none;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11.5px;
+  color: #fff;
+}
+.fl-other[hidden] { display: none; }
+.fl-other i {
+  position: absolute;
+  width: 26px; height: 26px;
+  margin: -13px 0 0 -13px;
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+  background: rgba(8, 11, 22, 0.12);
+}
+.fl-other span { position: absolute; left: 20px; top: -9px; white-space: nowrap; text-shadow: 0 1px 6px #000; }
+.fl-other:hover i { background: rgba(255, 255, 255, 0.2); }
+
+/* The whole window for the flight: the reading panel and credits step aside. */
+body.is-fullview .panel-inner, body.is-fullview #legal { visibility: hidden; }
+body.is-fullview .fl { left: 0; }
+body.is-fullview .fl-other { left: 0; }
+body.is-fullview .fl-bottom { bottom: 26px; }
+/* A daylit sky needs less darkening than black space does, and only by the text. */
+body.is-launch #vignette {
+  background:
+    linear-gradient(0deg, rgba(3, 5, 12, 0.62) 0%, rgba(3, 5, 12, 0.22) 26%, transparent 42%),
+    linear-gradient(90deg, rgba(3, 5, 12, 0.9) 0%, rgba(3, 5, 12, 0.35) 32%, transparent 46%);
+}
+body.is-launch.is-fullview #vignette { background: linear-gradient(0deg, rgba(3, 5, 12, 0.62) 0%, rgba(3, 5, 12, 0.2) 24%, transparent 40%); }
+
+@media (min-width: 901px) and (max-width: 1240px) {
+  .fl-hint { display: none; }
+  .fl-call { font-size: 21px; }
+  .fl-fig b { font-size: 18px; }
+  .fl-readout { gap: 0 14px; }
+}
+
 /* ---------------------------- Top bar ---------------------------- */
 
 #topbar {
@@ -585,6 +813,7 @@ a:hover { text-decoration: underline; }
   cursor: pointer;
   transition: background .16s, color .16s;
 }
+.hero .segmented { margin-top: 14px; }
 .seg:hover { color: var(--ink); }
 .seg.is-active {
   background: var(--accent);
@@ -795,6 +1024,35 @@ a:hover { text-decoration: underline; }
     max-height: none;
     overflow: visible;
   }
+  /* The launch gets more of a phone's screen than the still scenes do. */
+  body.is-launch { --stage-h: max(300px, calc(64vh - var(--topbar-h))); }
+  .fl, body.is-fullview .fl { left: 0; }
+  .fl-other { left: 0; }
+  .fl-top { top: 9px; right: 10px; left: 10px; }
+  .fl-mission { flex: 1; min-width: 0; padding: 0 10px; }
+  .fl-mission > span { display: none; }
+  .fl-mission select { flex: 1; min-width: 0; max-width: none; font-size: 12px; }
+  #fl-full, .fl-hint, .fl-text { display: none; }
+  .fl-bottom, body.is-fullview .fl-bottom { left: 12px; right: 12px; bottom: 10px; gap: 7px; }
+  .fl-head { flex-direction: column; align-items: stretch; gap: 7px; }
+  .fl-call { font-size: 17px; }
+  .fl-follow { margin-top: 5px; padding: 3px 9px; font-size: 11.5px; }
+  .fl-readout { padding: 7px 11px 6px; gap: 0 10px; justify-content: space-between; border-radius: 11px; }
+  .fl-fig b { font-size: 15px; }
+  .fl-fig > span { font-size: 9.5px; }
+  .fl-tag { margin-top: 4px; padding-top: 4px; font-size: 10.5px; }
+  .fl-chapters { overflow-x: auto; scrollbar-width: none; }
+  .fl-chapters::-webkit-scrollbar { display: none; }
+  .fl-track { touch-action: pan-x; }
+  .fl-chapter { flex: 1 0 auto; min-width: 86px; font-size: 11.5px; }
+  .fl-row { gap: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .fl-row::-webkit-scrollbar { display: none; }
+  .fl-play { flex: none; min-width: 42px; justify-content: center; padding: 8px 12px; }
+  .fl-play span { display: none; }
+  .fl-group { flex: none; gap: 3px; }
+  .fl-group .fl-opt { padding: 6px 9px; font-size: 11.5px; white-space: nowrap; }
+  body.is-launch #vignette { background: linear-gradient(0deg, rgba(3, 5, 12, 0.72) 0%, rgba(3, 5, 12, 0.3) 45%, transparent 70%); }
+
   .hero h2 { font-size: 27px; }
   #legal { position: static; background: none; padding: 20px 16px 26px; }
 }

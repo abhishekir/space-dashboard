@@ -3,6 +3,7 @@ import { SpaceScene, BODIES, EARTH_MIN_PX, MOON_MIN_PX } from './scene/SpaceScen
 import { RocketScene } from './scene/RocketScene.js';
 import { ORBIT_CRAFT_EXAGGERATION } from './scene/orbitModels.js';
 import { createResolutionGovernor } from './scene/common.js';
+import { createLaunchControls } from './launchControls.js';
 
 /* ================================================================== *
  * Data
@@ -683,7 +684,7 @@ function renderRocket(key, rocket, news) {
   }
   const grid = el('div', 'stat-grid');
   for (const b of boosters) {
-    const label = key === 'starship' ? 'Super Heavy' : (b.type === 'Side Booster' ? 'Side booster' : 'Core');
+    const label = key === 'starship' ? 'Super Heavy' : (b.type === 'Core' ? 'Core' : 'Side booster');
     const flight = b.flightNumber != null ? `Flight ${b.flightNumber}` : 'Flight count not listed';
     const reuse = b.flightNumber > 1 ? ' · reflown' : b.flightNumber === 1 ? ' · first flight' : '';
     const turn = b.turnaroundDays != null && b.flightNumber > 1 ? ` · ${b.turnaroundDays} days since its last flight` : '';
@@ -773,6 +774,7 @@ function renderRocket(key, rocket, news) {
 /** View-mode note for a rocket, honest about what the 3D view shows. */
 function viewNote(key, mode) {
   const p = shipScene?.vehicleKey === key ? shipScene.profileInfo : null;
+  if (mode === 'flight') return launchNote(key);
   if (mode === 'vehicle') {
     return `${ROCKETS[key].model} The Earth behind it is scenery with its finest detail generated, `
       + (p?.noSite ? 'with no upcoming launch in the feed to turn it to — ' : 'turned to put the next launch site below — ')
@@ -792,6 +794,26 @@ function viewNote(key, mode) {
   return `Ground track computed from ${pad} and a ${p.deg.toFixed(1)}° inclination (${p.basis}), on NASA Blue Marble `
     + 'imagery lit for the scheduled launch time. There is no public live telemetry feed — launch timing and status '
     + 'are live; this path is computed, not tracked.';
+}
+
+/** What in the launch is real, what is worked out, and what is only drawn. */
+function launchNote(key) {
+  const F = shipScene?.vehicleKey === key ? shipScene.flight : null;
+  const m = F?.flight?.mission;
+  if (!m) return 'The launch feed gives no event times for a flight of this rocket, so there is nothing to fly.';
+  const starship = key === 'starship';
+  const known = F.heading.known;
+  return `${m.name}, flown on the event times Launch Library publishes for it: normally the plan, not what was measured. `
+    + 'Height and speed in between are computed from published thrust, estimated empty weights and the air\'s drag, over an Earth '
+    + 'that does not turn beneath the climb; there is no public telemetry to compare them with. '
+    + `The first orbit is taken as ${starship ? 165 : 200} km up. `
+    + (known ? '' : `The feed does not give the orbit's tilt, so the direction of flight (${F.heading.deg === 90 ? 'east' : 'south'}) is illustrative. `)
+    + (m.shipReturn === 'sea' ? 'Nor does it say where Ship came down, so that sea is only scenery. ' : '')
+    + 'The Sun, the stars and the Earth below are where they were at that time'
+    + `${m.upcoming ? ' (or will be)' : ''}. Pads, landing sites and the nearby coast are simplified, ground finer than the `
+    + 'imagery is generated, '
+    + `${m.payload === 'roman' ? 'Roman is drawn folded by eye, ' : m.payload === 'dragon' ? '' : 'the satellites are stand-ins, '}`
+    + 'and rockets stay visible in Earth\'s shadow.';
 }
 
 /* ---------------------------- Countdown ---------------------------- */
@@ -869,7 +891,9 @@ let space = null;
 let shipScene = null;
 let spacex = null;
 let activeTab = 'jwst';
-let viewMode = 'vehicle';
+let viewMode = 'flight';
+let launch = null;
+let dataIn = false;
 let stopCountdowns = [];
 
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -927,9 +951,21 @@ function syncCovered() {
 
 /** Show the selected rocket in the shared 3D scene. */
 function showRocket(key) {
-  if (!shipScene) return;
+  // Not before the data is in: which flight there is to fly comes from it.
+  if (!shipScene || !dataIn) return;
   shipScene.setVehicle(key, spacex?.rockets?.[key] ?? null, { accent: ROCKETS[key].accent });
+  syncLaunch();
   $(key, 'view-note').textContent = viewNote(key, viewMode);
+}
+
+/** The launch controls belong to the Launch view of a rocket tab, in that rocket's colour. */
+function syncLaunch() {
+  const on = isRocket(activeTab) && viewMode === 'flight' && shipScene?.vehicleKey === activeTab;
+  document.body.classList.toggle('is-launch', isRocket(activeTab) && viewMode === 'flight');
+  if (!on) { launch?.close(); return; }
+  const root = document.getElementById('fl-root');
+  root.style.setProperty('--accent', ROCKETS[activeTab].accent);
+  launch.open();
 }
 
 /* ---------------------------- Time-lapse ---------------------------- */
@@ -1064,8 +1100,10 @@ function selectTab(tab, { push = false } = {}) {
   if (rocket) {
     shipScene?.resize();
     // A telescope may have been picked by the time the dip is dark.
+    document.body.classList.toggle('is-launch', viewMode === 'flight');
     dipRocket(() => { if (isRocket(activeTab)) showRocket(activeTab); });
   } else {
+    syncLaunch();
     space?.resize();
     // The scene doesn't render behind a rocket tab, but a time-lapse clock
     // keeps running: bring every craft to the clock's moment before framing
@@ -1086,6 +1124,8 @@ async function boot() {
   // Scenes first so the canvas is never blank while data loads.
   space = new SpaceScene(canvasSpace);
   shipScene = new RocketScene(canvasShip);
+  shipScene.setMode(viewMode);
+  launch = createLaunchControls({ ship: shipScene, canvas: canvasShip, still: reducedMotion });
   // Click a telescope to open its tab; clicking the one already selected
   // flies back to it (after zooming out, say).
   space.onPick = (key) => {
@@ -1095,7 +1135,7 @@ async function boot() {
   };
   showTimeLapseFor(activeTab);
   // Dev-only handle for inspecting camera and scene state from the console.
-  if (import.meta.env.DEV) window.__deepField = { space, shipScene };
+  if (import.meta.env.DEV) window.__deepField = { space, shipScene, launch };
 
   let last = performance.now();
   // Not until the page has settled: loading is slow for reasons other than pixels.
@@ -1108,8 +1148,10 @@ async function boot() {
     const dt = Math.min(0.05, (now - last) / 1000);
     if (now > settledAt) governor(now - last);
     last = now;
-    if (isRocket(activeTab)) shipScene.render(dt);
-    else {
+    if (isRocket(activeTab)) {
+      launch.frame(dt);
+      shipScene.render(dt);
+    } else {
       space.render(dt);
       tickTimeLapse();
       // Hours pass per second in a time-lapse; the 1 s tile refresh is too slow.
@@ -1129,6 +1171,7 @@ async function boot() {
     loadJSON('data/news.json', { feeds: {} }),
   ]);
   spacex = sx;
+  dataIn = true;
 
   if (tele) {
     space.focus = isSpace(activeTab) ? activeTab : 'jwst';
@@ -1162,7 +1205,12 @@ async function boot() {
   const idle = window.requestIdleCallback ?? ((fn) => setTimeout(fn, 60));
   if (!isRocket(activeTab)) {
     setTimeout(() => {
-      shipScene.prewarm(() => new Promise((done) => { idle(done); }))
+      if (isRocket(activeTab)) return;
+      const first = ROCKET_KEYS[0];
+      shipScene.prewarm(() => new Promise((done) => { idle(done); }), () => {
+        // Someone may have opened a rocket tab in the meantime: leave theirs alone.
+        if (!isRocket(activeTab)) shipScene.setVehicle(first, spacex?.rockets?.[first] ?? null, { accent: ROCKETS[first].accent, later: true });
+      })
         .catch((err) => console.warn(`Rocket view not prepared ahead: ${err.message}`));
     }, reducedMotion ? 500 : 4500);
   }
@@ -1221,7 +1269,7 @@ document.getElementById('panels').addEventListener('click', (e) => {
   if (!btn) return;
   viewMode = btn.dataset.mode;
   for (const s of document.querySelectorAll('.seg')) s.classList.toggle('is-active', s.dataset.mode === viewMode);
-  dipRocket(() => shipScene?.setMode(viewMode));
+  dipRocket(() => { shipScene?.setMode(viewMode); syncLaunch(); });
   // On a phone the cards scroll up over the 3D view, so the change just asked
   // for happened behind them. Bring the view back.
   if (window.innerWidth <= 900) {
@@ -1240,5 +1288,8 @@ if (TABS.includes(initial) && initial !== 'jwst') {
   queueMicrotask(() => selectTab(initial));
 }
 window.addEventListener('hashchange', () => selectTab(tabFromHash()));
+document.getElementById('fl-mission').addEventListener('change', () => {
+  $(activeTab, 'view-note').textContent = viewNote(activeTab, viewMode);
+});
 
 boot();

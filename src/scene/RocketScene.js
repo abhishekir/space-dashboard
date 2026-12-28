@@ -6,11 +6,17 @@ import {
   createFlow, sunDirectionEarthFixed, disposeObject, compileShaders,
 } from './common.js';
 import { createSky, eclipticToEarthFixed, GALACTIC_CENTRE, GALACTIC_POLE } from './sky.js';
-import { buildStarship, buildFalcon9, buildFalconHeavy } from './rockets.js';
+import { standing } from './rockets.js';
+import { missionsFor } from '../flight/missions.js';
+import { FlightScene, vehicleFor } from './flight/FlightScene.js';
+import { puffAtlas } from './flight/smoke.js';
 
 /**
  * One scene for every SpaceX vehicle (Falcon 9, Falcon Heavy, Starship), in
- * two modes:
+ * three modes:
+ *   'flight'  — a real mission flown from pad to orbit and back (FlightScene,
+ *               which has a scene and camera of its own and borrows this
+ *               renderer and composer).
  *   'vehicle' — the selected rocket's model, slowly rotating.
  *   'profile' — Earth with its next launch site and, where the orbit class
  *               fixes it, a computed ground track.
@@ -120,11 +126,15 @@ const SCENIC_SKY = (() => {
 })();
 
 const BLOOM_THRESHOLD = { vehicle: 0.62, profile: 0.6 };
+/** In flight the light is physical: sunlit white is about 1.5, an engine tens of times that. */
+const FLIGHT_BLOOM = { strength: 0.2, radius: 0.5, threshold: 2.2 };
 
 export class RocketScene {
   constructor(canvas) {
     this.canvas = canvas;
     this.mode = 'vehicle';
+    /** How far right of centre the flight is framed, to clear the reading panel. */
+    this.panelShift = 0.15;
     this._t = 0;
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -159,7 +169,7 @@ export class RocketScene {
     };
     bakeEnvironment();
     // Drawn on the GPU, so a lost and restored context leaves it empty.
-    canvas.addEventListener('webglcontextrestored', bakeEnvironment);
+    canvas.addEventListener('webglcontextrestored', () => { bakeEnvironment(); this.flight?.restore(); });
     this.scene.environmentIntensity = 1.35;
 
     // Lights reach both the bloomed scene and the post-bloom model layer. The
@@ -219,8 +229,11 @@ export class RocketScene {
     this.composer = createComposer(this.renderer, this.scene, this.camera, {
       strength: 0.6, threshold: BLOOM_THRESHOLD.vehicle,
     });
+    this._bloom = { strength: 0.6, radius: this.composer.userData.bloom.radius };
     this._lineMaterials = [];
     this._labels = [];
+    this.missions = [];
+    this.flight = null; // made on first use
 
     this._onResize = () => this.resize();
     window.addEventListener('resize', this._onResize);
@@ -252,21 +265,7 @@ export class RocketScene {
       // fins' alpha map were left on the GPU by a map-only dispose.
       disposeObject(this.stack);
     }
-    const next = rocket?.next;
-    const sootFor = (b) => {
-      const n = b?.flightNumber ?? 1;
-      return n > 1 ? Math.min(1, 0.3 + (n - 1) * 0.06) : 0;
-    };
-    const core = next?.boosters?.find((b) => b.type !== 'Side Booster') ?? next?.boosters?.[0];
-    const side = next?.boosters?.find((b) => b.type === 'Side Booster');
-    let model;
-    if (key === 'falcon9') {
-      model = buildFalcon9({ soot: sootFor(core), payload: next?.spacecraft ? 'dragon' : 'fairing' });
-    } else if (key === 'falconheavy') {
-      model = buildFalconHeavy({ soot: sootFor(core), sideSoot: sootFor(side ?? core) });
-    } else {
-      model = buildStarship();
-    }
+    const model = standing(vehicleFor(key, rocket?.next));
     this.stack = setLayer(model, MODEL_LAYER);
     // Open on a three-quarter angle; for Starship that is the bare-steel
     // side, with the tiled windward face turning into view.
@@ -303,10 +302,13 @@ export class RocketScene {
   }
 
   /** Select a vehicle and its data (`spacex.json`'s `rockets[key]`). */
-  setVehicle(key, rocket, { accent = SHIP_COLORS.track } = {}) {
+  setVehicle(key, rocket, { accent = SHIP_COLORS.track, later = false } = {}) {
     this.vehicleKey = key;
     this.data = rocket;
     this._setModel(key, rocket);
+    this.missions = missionsFor(key, rocket);
+    this.mission = -1;
+    if (this.mode === 'flight' && !later) this.loadMission(0);
 
     const next = rocket?.next;
     const pad = next?.pad;
@@ -398,7 +400,7 @@ export class RocketScene {
 
     this.resize();
     // Re-frame for the new model or track.
-    this.setMode(this.mode);
+    if (!later) this.setMode(this.mode);
   }
 
   _addSiteRing(site) {
@@ -414,10 +416,43 @@ export class RocketScene {
     this.globe.add(this.siteRing);
   }
 
+  _flightScene() {
+    this.flight ??= new FlightScene(this.renderer, {
+      maxAniso: this.renderer.capabilities.getMaxAnisotropy(),
+      still: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    });
+  }
+
+  /** Fly one of `missions`, from the start. */
+  loadMission(i) {
+    const m = this.missions[i];
+    if (!m) return;
+    this._flightScene();
+    this.mission = i;
+    // Rendezvous fixes a flight to the Space Station; the feed says so in words.
+    const toStation = /space station|\bISS\b/i.test(m.destination ?? '');
+    const inclination = toStation ? 51.64
+      : RocketScene.inclinationFor(this.vehicleKey, { mission: { orbitAbbrev: m.orbitAbbrev } }, m.pad.latitude)?.deg ?? null;
+    this.flight.load(this.vehicleKey, m, { inclination });
+    this.resize();
+  }
+
+  get flying() { return this.mode === 'flight' && !!this.flight?.flight; }
+
   setMode(mode) {
     this.mode = mode;
     this._zoom.cancel();
-    const vehicle = mode === 'vehicle';
+    if (mode === 'flight' && this.mission < 0) this.loadMission(0);
+    // Until a mission is loaded there is only the standing vehicle to show.
+    const flying = this.flying;
+    this.controls.enabled = !flying;
+    const pass = this.composer.passes[0], bloom = this.composer.userData.bloom;
+    pass.scene = flying ? this.flight.scene : this.scene;
+    pass.camera = flying ? this.flight.camera : this.camera;
+    Object.assign(bloom, flying ? FLIGHT_BLOOM : this._bloom);
+    if (flying) { this.resize(); return; }
+    this.renderer.toneMappingExposure = 1;
+    const vehicle = mode !== 'profile';
     this.stack.visible = vehicle;
     this.backdrop.visible = vehicle;
     this.globe.visible = !vehicle;
@@ -479,12 +514,19 @@ export class RocketScene {
     if (w > 900) this.camera.setViewOffset(w, h, -0.15 * w, 0, w, h);
     else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
+    if (this.flight) {
+      const cam = this.flight.camera;
+      const shift = w > 900 ? this.panelShift : 0;
+      if (shift) cam.setViewOffset(w, h, -shift * w, 0, w, h);
+      else cam.clearViewOffset();
+      this.flight.resize(w, h);
+    }
     fitLineWidths(this._lineMaterials, w, h);
     for (const o of [this.sky, this.flow]) {
       if (o) o.userData.material.uniforms.uPixelRatio.value = this.renderer.getPixelRatio();
     }
     // Same reason as L2Scene.resize: the fit is aspect-dependent.
-    if (this._fitKey && this._fitKey !== `${w}x${h}`) {
+    if (!this.flying && this._fitKey && this._fitKey !== `${w}x${h}`) {
       clearTimeout(this._refit);
       this._refit = setTimeout(() => this.setMode(this.mode), 150);
     }
@@ -503,7 +545,26 @@ export class RocketScene {
    * all at once that froze the switch for a fifth of a second. `pause` resolves
    * when the page has a moment to spare; one thing is done in each.
    */
-  async prewarm(pause) {
+  async prewarm(pause, vehicle = null) {
+    // Built a piece at a time: all at once is a 190 ms freeze on the page in front.
+    if (vehicle) {
+      for (const job of [() => puffAtlas(), () => this._flightScene(), () => vehicle()]) {
+        await pause();
+        job();
+      }
+    }
+    if (this.mode === 'flight' && this.missions.length) {
+      if (!this.flying) { await pause(); this.setMode('flight'); }
+      const f = this.flight;
+      await pause();
+      f.seek(0, 0);
+      f.update(0);
+      await f.compile(this.composer.readBuffer);
+      await this._warmTextures(f.scene, pause);
+      await pause();
+      this.render(0);
+      return;
+    }
     const { renderer, camera } = this;
     const mask = camera.layers.mask;
     // Shaders depend on where they draw to and which lights they see: the
@@ -516,8 +577,15 @@ export class RocketScene {
     camera.layers.mask = mask;
     await Promise.all(jobs);
 
+    await this._warmTextures(this.scene, pause);
+    await pause();
+    this.render(0);
+  }
+
+  /** Send a scene's pictures to the GPU one at a time, in moments the page has to spare. */
+  async _warmTextures(scene, pause) {
     const textures = new Set();
-    this.scene.traverse((o) => {
+    scene.traverse((o) => {
       for (const m of [o.material ?? []].flat()) {
         for (const t of [...Object.values(m), ...Object.values(m.uniforms ?? {}).map((u) => u?.value)]) {
           if (t?.isTexture && !t.isRenderTargetTexture && (t.image?.width || t.image?.length)) textures.add(t);
@@ -526,14 +594,18 @@ export class RocketScene {
     });
     for (const t of textures) {
       await pause();
-      renderer.initTexture(t);
+      this.renderer.initTexture(t);
     }
-    await pause();
-    this.render(0);
   }
 
   render(dt) {
     this._t += dt;
+    if (this.flying) {
+      this.flight.update(dt);
+      this.renderer.toneMappingExposure = this.flight.exposure;
+      this.composer.render(dt);
+      return;
+    }
 
     if (this.mode === 'profile') {
       if (this.track?.length && this.tracer) {
@@ -553,7 +625,7 @@ export class RocketScene {
       }
       this.earth.userData.tick(dt);
     }
-    if (this.mode === 'vehicle') {
+    if (this.mode !== 'profile') {
       this.stack.rotation.y += dt * 0.14;
       this.backdrop.userData.tick(dt);
     }
@@ -583,6 +655,7 @@ export class RocketScene {
     window.removeEventListener('resize', this._onResize);
     clearTimeout(this._refit);
     this.controls.dispose();
+    this.flight?.dispose();
     disposeObject(this.scene);
     this.composer.dispose?.();
     this.renderer.dispose();

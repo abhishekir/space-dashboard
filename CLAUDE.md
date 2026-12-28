@@ -22,6 +22,7 @@ npm run seed           # regenerate the committed seed snapshot
 npm run test:horizons  # offline test of the Horizons coverage-window clamp
 npm run test:track     # offline test of the page's interpolation between ephemeris samples
 npm run test:news      # offline test of the news fetch: pacing, retries, what it keeps
+npm run test:flight    # offline test of the launches the rocket tabs fly: events, heights, speeds, no jumps
 npm run test:published # offline test that a failed fetch keeps the live site's data, not the seed
 npm run check:tle      # live: Fermi's TLE→ecliptic conversion vs Horizons, via Hubble
 ```
@@ -80,6 +81,11 @@ Do not undo these without a deliberate reason. Each exists because the alternati
    drawn only when the orbit class fixes the inclination (SSO, polar, GTO/GEO due east;
    Starship's due-east profile) and otherwise the view says it will not guess one —
    `RocketScene.inclinationFor()`. Do not let the copy imply otherwise.
+   **The same goes for the launches the rocket tabs fly.** A mission can be flown only if the feed
+   publishes its event times (`missionsFor`), and those are normally the plan, not what was measured.
+   Height and speed between them are `trajectory.js`'s sums, tagged "computed, not telemetry" beside
+   the figures; where nothing published fixes them the readout shows "—". `launchNote()` in `main.js`
+   lists what is illustrative: keep it true when you change the scene.
 
 ---
 
@@ -173,6 +179,33 @@ Do not undo these without a deliberate reason. Each exists because the alternati
   four summed into a white knot over the planet.
 - **Dash sizes are world units**, so set them from the path (`_dash`): a fixed 600 km dash was
   sub-pixel along TESS's orbit from any wide view and shimmered as the camera turned.
+
+**The launch simulator** (`src/flight/`, `src/scene/flight/`, `src/launchControls.js`)
+- **Everything is a function of mission time**: models, smoke, cameras, sky. Nothing is stepped from
+  frame to frame, so dragging the timeline to a moment gives the same picture as playing up to it.
+  `missions.js` reads the feed, `trajectory.js` flies it, `program.js` maps show time to mission time
+  in chapters, `FlightScene.js` draws it, `shots.js` is the director's cut.
+- **The craft being followed is always at the origin**, in metres (+X downrange, +Y up, +Z = X×Y);
+  the ground, the pad and the other stage are placed round it in 64 bits by `_rel()`. Place anything
+  by its distance from Earth's middle and it jitters.
+- **`pow()` of a negative number is NaN in GLSL**, and bloom spreads one NaN pixel into a black square
+  over the frame. Every base is wrapped in `max(…, 0.0)`. `long` is a reserved word there, too: a
+  shader that fails to compile leaves the sky black.
+- **Bloom and exposure are set per mode.** The launch works in physical-ish light (`SUN_POWER`) with
+  its own exposure and a bloom threshold above 1 (`FLIGHT_BLOOM`); the other two modes need
+  `toneMappingExposure` back at 1. In a launch `composer.passes[0]` draws the flight's scene and camera.
+- **An old mission is freed three frames after the new one is drawn** (`_retire`). Freed at once, the
+  shaders both use go with it and are compiled again: a hitch on every change of mission.
+- **Smoke is two draws, either side of the flame** (`smoke.js`). Flames write no depth, so only draw
+  order can hide one behind a cloud. Per-puff shading fades with distance, or trails look like popcorn.
+- **One noise texture shows as a tile** in anything that catches light (Sun glitter, city lights).
+  Sum two octaves, one of them turned.
+- **`_side()` is the side of the flight plane the Sun is on**, fixed per chapter; cameras stay there,
+  and the Falcon pad is mirrored so its tower doesn't stand in front of them.
+- **Falcon Heavy's side boosters don't always land together**: Roman's went to zones 8.6 km apart. The
+  paired shots run only where the two zones are neighbours (`mate`).
+- **Roman flies folded** (`createRoman({ folded: true })`): the deployed model is wider than the fairing.
+- The sound is synthesised (`engineSound.js`) and off until asked for; a browser refuses it otherwise.
 
 **Launch Library 2**
 - **LL2 silently ignores filters it doesn't support** — `rocket__configuration__id__in=…` among
@@ -270,8 +303,9 @@ Do not undo these without a deliberate reason. Each exists because the alternati
   GL context. Uploads also take turns, one a frame.
 - **A lost GL context comes back without its reflections.** Three re-uploads what it has a source
   for; environment maps were drawn on the GPU. Both scenes rebake on `webglcontextrestored`.
-- **The rocket scene is warmed up in idle time** (`prewarm`), about 4.5 s after boot. Its first
-  frame used to freeze the first rocket tab for 217 ms.
+- **The rocket scene is warmed up in idle time** (`prewarm`), about 4.5 s after boot, a piece per idle
+  moment. Its first frame used to freeze the first rocket tab for 217 ms; built in one go, the launch
+  froze the page in front for 190.
 - **`createResolutionGovernor` lowers the pixel ratio only when that helps.** It judges by median
   frame time, tries the lowest setting before giving up (frames come in whole refreshes, so one
   step can save work and show nothing), and goes back to full if the display is the limit.
@@ -336,7 +370,8 @@ Do not undo these without a deliberate reason. Each exists because the alternati
 
 Run `npm run build && npm run shots` before calling any visual or layout change done. It fails
 non-zero on page errors, console errors, a tab that renders no stat tiles, a missing WebGL
-context, horizontal overflow at 414px, or the fixed footer covering a panel card. It has caught every real bug in this project so far,
+context, horizontal overflow at 414px, the fixed footer covering a panel card, or a launch chapter that
+shows a blank picture or an unreadable figure. It has caught every real bug in this project so far,
 including two that were invisible on screen.
 
 For data-layer changes, run the actual fetcher (`npm run fetch:telescopes`, etc.) and inspect
