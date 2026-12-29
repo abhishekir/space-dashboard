@@ -102,12 +102,43 @@ function openness(points, dir) {
 /** Tags are never smaller than this many CSS pixels: on a phone's banner they were 6 px high. */
 const TAG_MIN_PX = { focus: 20, craft: 16, l2: 16, earth: 15, moon: 15, ring: 14 };
 
+/** Pooled scratch objects for hot per-frame loops (zero GC churn in render / _layoutLabels). */
+const _toCam = new THREE.Vector3();
+const _flyOffset = new THREE.Vector3();
+const _flyDir = new THREE.Vector3();
+const _flyQ = new THREE.Quaternion();
+const _flyQId = new THREE.Quaternion();
+const _flyQSlerp = new THREE.Quaternion();
+const _moonToCam = new THREE.Vector3();
+const _was = new THREE.Vector3();
+const _tmpV = new THREE.Vector3();
+const _axisStart = new THREE.Vector3();
+const _axisEnd = new THREE.Vector3();
+const _camToEarth = new THREE.Vector3();
+const _camFwd = new THREE.Vector3();
+const _camDir = new THREE.Vector3();
+const _nadir = new THREE.Vector3();
+const _lblUp = new THREE.Vector3();
+const _lblRight = new THREE.Vector3();
+const _lblP = new THREE.Vector3();
+const _lblMid = new THREE.Vector3();
+const _lblHalf = new THREE.Vector3();
+const _lblAxis = new THREE.Vector3();
+const _sunBaseCol = new THREE.Color(0xfff4e0);
+const _penumbraCol = new THREE.Color(0xff6b24);
+const _viewSunCol = new THREE.Color(0xdfe6ff);
+const _viewUmbraCol = new THREE.Color(0x7faeff);
+/** Solar angular radius in radians (~0.266 deg), for Earth umbra/penumbra cones. */
+const SUN_ANG_RAD = 0.004654;
+
 export class SpaceScene {
   constructor(canvas) {
     this.canvas = canvas;
     this.focus = 'jwst';
+    this.panelShift = 0.15;
     this.markers = {};
     this._t = 0;
+    this._skyBrightness = 1;
     /** Called with a telescope key when one is clicked in the view. */
     this.onPick = null;
     this._hovered = null;
@@ -116,8 +147,11 @@ export class SpaceScene {
     // the moment the time-lapse started, and loops back to now when it reaches
     // the end of the shortest look-ahead (see setTimeScale).
     this.rate = 1;
+    this.paused = false;
     this._anchorReal = 0;
     this._anchorSim = 0;
+    this._pausedSim = 0;
+    this._lapseStart = 0;
     this._lapseEnd = 0;
 
     this.renderer = new THREE.WebGLRenderer({
@@ -211,6 +245,10 @@ export class SpaceScene {
     this.viewLight = new THREE.DirectionalLight(0xdfe6ff, 0.6);
     this.viewLight.layers.set(MODEL_LAYER);
     this.scene.add(this.viewLight, this.viewLight.target);
+    // Cool blue earthshine for low-Earth-orbit telescopes, aimed outward from Earth.
+    this.earthLight = new THREE.DirectionalLight(0x6ab4ff, 0);
+    this.earthLight.layers.set(MODEL_LAYER);
+    this.scene.add(this.earthLight, this.earthLight.target);
 
     // The real stars and Milky Way, already in this frame (sky.js).
     // Centred on the camera and scaled past the farthest content every frame
@@ -504,7 +542,10 @@ export class SpaceScene {
     this.dynamic.add(group);
     this.markers[key] = {
       key, spec, group, track, periodMs, samples, reach, l2, craft, marker, tag, trail, glow, ahead, flow, drop,
-      focusK: 1,
+      focusK: 1, targetFocusK: 1,
+      markerOp: 1, targetMarkerOp: 1,
+      flowOp: 1, targetFlowOp: 1,
+      hasTrail: false, hasAhead: false, hasDrop: Boolean(drop),
       clearance, box: null, pos: new THREE.Vector3(), moved: new THREE.Vector3(),
       // An L2 craft's own snapshot position, for a clock outside its arc (update).
       snapshot: l2 && body.position ? v(body.position) : null,
@@ -616,8 +657,9 @@ export class SpaceScene {
   }
 
   /**
-   * Sunlight, shadows and reflections for the craft closest to the camera for
-   * its size — the only one near enough for any of them to show. Returns it.
+   * Sunlight, physical Earth umbra/penumbra, cool blue earthshine, shadows and
+   * reflections for the craft closest to the camera for its size — the only one
+   * near enough for any of them to show. Returns it.
    */
   _lightModels() {
     let near = null;
@@ -628,10 +670,47 @@ export class SpaceScene {
       if (d < nearest) { nearest = d; near = m; }
     }
     if (!near) return null;
+
+    // Physical Earth umbra & atmospheric penumbra geometry for Earth-orbit craft.
+    let sunFactor = 1;
+    let penumbra = 0;
+    const distFromEarth = near.pos.length();
+    const proj = near.pos.dot(this._sunDir);
+    if (proj < 0 && distFromEarth > 1e-4) {
+      const distBehind = -proj;
+      const perp = Math.sqrt(Math.max(0, distFromEarth * distFromEarth - proj * proj));
+      const cone = distBehind * SUN_ANG_RAD;
+      // Add a narrow atmospheric refraction / sunset twilight band around Earth's limb.
+      const rInner = Math.max(0, EARTH_R - cone - 0.06);
+      const rOuter = EARTH_R + cone + 0.14;
+      sunFactor = THREE.MathUtils.smoothstep(perp, rInner, rOuter);
+      penumbra = Math.sin(sunFactor * Math.PI);
+    }
+
+    this.sunLight.color.copy(_sunBaseCol).lerp(_penumbraCol, penumbra * (1 - sunFactor * 0.35));
+    this.sunLight.intensity = 3.0 * sunFactor;
+    this.sunLight.castShadow = sunFactor > 0.03;
+
+    // Cool blue earthshine bouncing upward from Earth onto nearby craft (strongest in LEO).
+    const earthProx = distFromEarth > 1e-4 ? Math.min(1, (EARTH_R / distFromEarth) ** 2) : 0;
+    if (earthProx > 0.004) {
+      _nadir.copy(near.pos).divideScalar(distFromEarth);
+      const subDay = THREE.MathUtils.smoothstep(_nadir.dot(this._sunDir), -0.35, 0.55);
+      this.earthLight.intensity = earthProx * (0.26 + 1.05 * subDay);
+      this.earthLight.target.position.copy(near.pos);
+      this.earthLight.position.copy(near.pos).addScaledVector(_nadir, -near.clearance * 4);
+    } else {
+      this.earthLight.intensity = 0;
+    }
+
+    // Slightly cooler fill in full eclipse so shadowed craft remain legible and atmospheric.
+    this.viewLight.color.copy(_viewSunCol).lerp(_viewUmbraCol, (1 - sunFactor) * 0.7);
+    this.viewLight.intensity = THREE.MathUtils.lerp(0.52, 0.6, sunFactor);
+
     // From ~100 radii off a model is a few pixels: any reflection will do.
     if (nearest < 100 || !this.scene.environment) {
       this.scene.environment = this.reflections.at(
-        this._fromEarth.copy(near.pos).divideScalar(EARTH_R), this._sunDir, near.key, performance.now(),
+        this._fromEarth.copy(near.pos).divideScalar(EARTH_R), this._sunDir, near.key, performance.now(), sunFactor,
       );
     }
     aimSun(this.sunLight, near.pos, this._sunDir, near.clearance);
@@ -650,7 +729,8 @@ export class SpaceScene {
 
   /** The moment being shown, in ms: the wall clock unless a time-lapse is running. */
   simNow() {
-    return this.rate === 1 ? Date.now() : this._anchorSim + (Date.now() - this._anchorReal) * this.rate;
+    if (this.rate === 1) return Date.now();
+    return this.paused ? this._pausedSim : this._anchorSim + (Date.now() - this._anchorReal) * this.rate;
   }
 
   /**
@@ -685,18 +765,47 @@ export class SpaceScene {
   setTimeScale(rate) {
     if (rate === 1) {
       this.rate = 1;
+      this.paused = false;
     } else {
       const w = this.lapseWindow();
       if (!w || w.end - w.start < 2 * 3600000) return false;
-      const from = this.rate === 1 ? Date.now() : this.simNow();
+      const entering = this.rate === 1;
+      const from = entering ? w.start : THREE.MathUtils.clamp(this.simNow(), w.start, w.end);
+      this._lapseStart = entering ? w.start : Math.min(this._lapseStart || w.start, from);
       this._lapseEnd = w.end;
       this._anchorSim = from;
+      this._pausedSim = from;
       this._anchorReal = Date.now();
+      if (entering) this.paused = false;
       this.rate = rate;
     }
     this.update(true);
     this._orientEarth();
     return true;
+  }
+
+  /** Pause or resume an active time-lapse without leaving it. */
+  setPaused(on) {
+    if (this.rate === 1) return;
+    if (on && !this.paused) {
+      this._pausedSim = this.simNow();
+      this.paused = true;
+    } else if (!on && this.paused) {
+      this._anchorSim = this._pausedSim;
+      this._anchorReal = Date.now();
+      this.paused = false;
+    }
+  }
+
+  /** Jump the time-lapse clock to `ms` inside the predicted ephemeris window. */
+  seekTime(ms) {
+    if (this.rate === 1) return;
+    const clamped = THREE.MathUtils.clamp(ms, this._lapseStart, this._lapseEnd);
+    this._anchorSim = clamped;
+    this._pausedSim = clamped;
+    this._anchorReal = Date.now();
+    this.update(true);
+    this._orientEarth();
   }
 
   /** The Sun's position (scene units) at `ms`, written into `out`. */
@@ -719,12 +828,14 @@ export class SpaceScene {
   update(force = false) {
     // Loop the time-lapse: past the end of the look-ahead, restart from now.
     // If real time itself has passed the look-ahead end, return to live mode.
-    if (this.rate !== 1 && this.simNow() > this._lapseEnd) {
+    if (this.rate !== 1 && !this.paused && this.simNow() > this._lapseEnd) {
       const realNow = Date.now();
       if (realNow >= this._lapseEnd - 60000) {
         this.rate = 1;
+        this.paused = false;
         this.onTimeScale?.(1);
       } else {
+        this._lapseStart = realNow;
         this._anchorSim = realNow;
         this._anchorReal = realNow;
       }
@@ -756,9 +867,9 @@ export class SpaceScene {
         this.axis.visible = held == null;
         if (force || lapse || Math.abs(now - (this._axisAt ?? 0)) > 60000) {
           this._axisAt = now;
-          updateThickLine(this.axis, [
-            this._sunVec.clone().setLength(600), this.l2.pos.clone().multiplyScalar(1.45),
-          ]);
+          _axisStart.copy(this._sunVec).setLength(600);
+          _axisEnd.copy(this.l2.pos).multiplyScalar(1.45);
+          updateThickLine(this.axis, [_axisStart, _axisEnd]);
           // One dash every 100,000 km, the old L2 view's pitch.
           this._dash(this.axis, { pitch: 100 });
         }
@@ -773,7 +884,7 @@ export class SpaceScene {
     const sunLive = this._sunCovers(now);
     this._moveMoon(held ?? now, held == null ? sunLive : this._sunCovers(held));
     for (const m of Object.values(this.markers)) {
-      const was = m.pos.clone();
+      _was.copy(m.pos);
       const wasLive = m.live;
       // `live`: on its ephemeris at the clock's moment. `shown`: drawn at all.
       m.live = m.track.at(now, m.pos) && (!m.l2 || sunLive);
@@ -803,16 +914,16 @@ export class SpaceScene {
       // render loop — the time-lapse switched off, say — is still followed.
       // Overwriting it per call lost exactly that jump and left the camera
       // staring at the spot the craft had been.
-      if (wasLive) m.moved.add(m.pos.clone().sub(was));
+      if (wasLive) m.moved.add(_tmpV.copy(m.pos).sub(_was));
 
       m.craft.position.copy(m.pos);
       m.marker.position.copy(m.pos);
       m.tag.userData.anchor.copy(m.pos);
       if (m.l2) {
         // Real attitude: shield square-on to the Sun, from this spacecraft.
-        orientToSun(m.craft, this._sunVec.clone().sub(m.pos).normalize());
+        orientToSun(m.craft, _tmpV.copy(this._sunVec).sub(m.pos).normalize());
       } else if (m.spec.zenith) {
-        orientBoresight(m.craft, m.pos.clone().normalize(), this._sunDir);
+        orientBoresight(m.craft, _tmpV.copy(m.pos).normalize(), this._sunDir);
       } else {
         // The Sun is effectively at infinity from Earth orbit.
         orientToSun(m.craft, this._sunDir);
@@ -897,10 +1008,12 @@ export class SpaceScene {
     }
     // The flow sparks ride the trail; hidden with it, or they hang on the old
     // path (or the placeholder at Earth's centre) with no trail under them.
-    m.trail.visible = m.glow.visible = behind.length > 2;
-    if (m.flow) m.flow.visible = m.trail.visible;
-    m.ahead.visible = front.length > 2;
-    if (m.ahead.visible) {
+    m.hasTrail = behind.length > 2;
+    m.hasAhead = front.length > 2;
+    m.trail.visible = m.glow.visible = m.hasTrail;
+    if (m.flow) m.flow.visible = m.hasTrail;
+    m.ahead.visible = m.hasAhead;
+    if (m.hasAhead) {
       updateThickLine(m.ahead, front);
       // Dashes sized to the path, not fixed: a fixed 600 km dash was thinner
       // than a pixel along TESS's orbit from any wide view, and shimmered as
@@ -977,9 +1090,16 @@ export class SpaceScene {
     this.focus = which;
     for (const [key, m] of Object.entries(this.markers)) {
       const active = which === 'all' || which === key;
-      m.marker.material.opacity = active ? 1 : 0.45;
-      m.focusK = active ? 1 : 0.3; // trail opacity, applied with the zoom fade in render
-      if (m.flow) m.flow.userData.material.uniforms.uOpacity.value = active ? 1 : 0.2;
+      m.targetFocusK = active ? 1 : 0.3;
+      m.targetMarkerOp = active ? 1 : 0.45;
+      m.targetFlowOp = active ? 1 : 0.2;
+      if (REDUCED_MOTION) {
+        m.focusK = m.targetFocusK;
+        m.markerOp = m.targetMarkerOp;
+        m.flowOp = m.targetFlowOp;
+        m.marker.material.opacity = m.markerOp;
+        if (m.flow) m.flow.userData.material.uniforms.uOpacity.value = m.flowOp;
+      }
     }
 
     if (this.markers[which] && !this._models[which]) this._pickedModel?.();
@@ -1003,7 +1123,7 @@ export class SpaceScene {
       padding: single ? (wide ? 1.3 : 1.6) : 1.1,
       radius: single?.clearance,
       // On desktop the left ~30% of the canvas sits under the reading panel.
-      xBias: wide ? 0.15 : 0,
+      xBias: wide ? this.panelShift : 0,
       aspectW: el.clientWidth,
       aspectH: el.clientHeight,
       center: single ? single.pos : null,
@@ -1184,7 +1304,8 @@ export class SpaceScene {
     this.camera.aspect = w / h;
     // The view offset is in pixels, so it has to be rebuilt on every resize or
     // the framing drifts (and breaks entirely when crossing the mobile bp).
-    if (w > 900) this.camera.setViewOffset(w, h, -0.15 * w, 0, w, h);
+    const shift = w > 900 ? this.panelShift : 0;
+    if (shift) this.camera.setViewOffset(w, h, -shift * w, 0, w, h);
     else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
     fitLineWidths(this._lineMaterials, w, h);
@@ -1242,19 +1363,23 @@ export class SpaceScene {
       const path = zoomPath(f.fromTarget.distanceTo(toTarget), f.fromDist, f.toDist);
       f.seconds ??= this._intro ? 3.6 : THREE.MathUtils.clamp(0.7 + path.length * 0.125, 0.9, 2.6);
       f.t = Math.min(1, f.t + dt / f.seconds);
-      const e = f.t * f.t * (3 - 2 * f.t);
+      // C2 quintic smootherstep: zero velocity AND zero acceleration at both ends.
+      const ft = f.t;
+      const e = ft * ft * ft * (ft * (6 * ft - 15) + 10);
       const { along, distance } = path.at(e);
-      const offset = this.camera.position.clone().sub(this.controls.target);
-      const want = f.userDistance ? offset.length() : distance;
+      _flyOffset.copy(this.camera.position).sub(this.controls.target);
+      const want = f.userDistance ? _flyOffset.length() : distance;
       this.controls.target.lerpVectors(f.fromTarget, toTarget, along);
       // Swing the viewing angle along the shortest arc (a quaternion slerp; a
       // straight lerp of the vectors collapses when they oppose).
-      let dir = offset.normalize();
       if (f.toDir) {
-        const q = new THREE.Quaternion().setFromUnitVectors(f.fromDir, f.toDir);
-        dir = f.fromDir.clone().applyQuaternion(new THREE.Quaternion().slerp(q, e));
+        _flyQ.setFromUnitVectors(f.fromDir, f.toDir);
+        _flyQSlerp.copy(_flyQId).slerp(_flyQ, e);
+        _flyDir.copy(f.fromDir).applyQuaternion(_flyQSlerp);
+      } else {
+        _flyDir.copy(_flyOffset).normalize();
       }
-      this.camera.position.copy(this.controls.target).add(dir.multiplyScalar(want));
+      this.camera.position.copy(this.controls.target).addScaledVector(_flyDir, want);
       // The intro pace has to survive boot()'s refocus, so it only ends when
       // the first flight lands.
       if (f.t >= 1) { this._fly = null; this._intro = false; }
@@ -1279,26 +1404,59 @@ export class SpaceScene {
     this.camera.updateMatrixWorld();
     this._fitDepth();
 
+    // Exposure-adaptive star & Milky Way brightness: dim gently when zoomed
+    // close onto Earth's sunlit face, blooming back out toward L2 or night side.
+    const camDist = Math.max(1e-6, this.camera.position.length());
+    const earthFill = THREE.MathUtils.clamp(this._earthPx / (H * 0.42), 0, 1);
+    _camToEarth.copy(this.camera.position).divideScalar(-camDist);
+    _camFwd.copy(this.controls.target).sub(this.camera.position).normalize();
+    const inView = THREE.MathUtils.smoothstep(_camToEarth.dot(_camFwd), 0.1, 0.75);
+    _camDir.copy(this.camera.position).divideScalar(camDist);
+    const dayFace = THREE.MathUtils.smoothstep(_camDir.dot(this._sunDir), -0.25, 0.55);
+    const targetSky = THREE.MathUtils.lerp(1.0, 0.22, earthFill * inView * dayFace);
+    const skyEase = REDUCED_MOTION ? 1 : 1 - Math.exp(-dt * 4.5);
+    this._skyBrightness += (targetSky - this._skyBrightness) * skyEase;
+    this.stars.userData.setBrightness?.(this._skyBrightness);
 
     const pulse = 1 + Math.sin(this._t * 1.6) * 0.07;
-    const toCam = new THREE.Vector3();
+    const focusEase = REDUCED_MOTION ? 1 : 1 - Math.exp(-dt * 10);
     const drawnR = EARTH_R * this.earthScale;
     const pxPerUnitAtEarth = this._earthPx / drawnR;
     for (const m of Object.values(this.markers)) {
       if (!m.shown) continue;
+      // Smoothly ease trail/marker/flow focus opacities over ~0.35 s on tab switches.
+      m.focusK += (m.targetFocusK - m.focusK) * focusEase;
+      m.markerOp += (m.targetMarkerOp - m.markerOp) * focusEase;
+      m.marker.material.opacity = m.markerOp;
+      if (m.flow) {
+        m.flowOp += (m.targetFlowOp - m.flowOp) * focusEase;
+        m.flow.userData.material.uniforms.uOpacity.value = m.flowOp;
+      }
       // An Earth orbiter's trail fades once its whole loop is a few dozen
       // pixels round Earth: from far out the four of them summed into one
       // white knot that hid the planet, and showed nothing a marker doesn't.
       // TESS's reaches almost to the Moon, so it lasted longest, and its glow
       // alone drowned Earth in All orbits.
       const zoomK = m.l2 ? 1 : THREE.MathUtils.smoothstep(m.reach * pxPerUnitAtEarth, 14, 300);
-      for (const l of [m.trail, m.glow, m.ahead, m.drop]) {
+      const scaleOp = m.focusK * zoomK;
+      const lines = [
+        [m.trail, m.hasTrail],
+        [m.glow, m.hasTrail],
+        [m.ahead, m.hasAhead],
+        [m.drop, m.hasDrop],
+      ];
+      for (let i = 0; i < lines.length; i++) {
+        const l = lines[i][0];
         if (!l) continue;
         const mat = l.userData.material;
         mat.userData.baseOpacity ??= mat.opacity;
-        mat.opacity = mat.userData.baseOpacity * m.focusK * zoomK;
+        const op = mat.userData.baseOpacity * scaleOp;
+        mat.opacity = op;
         mat.transparent = true;
+        // Skip invisible draw calls when zoomed out or faded.
+        l.visible = lines[i][1] && op > 0.005;
       }
+      if (m.flow) m.flow.visible = m.hasTrail && m.flowOp * zoomK > 0.005;
       const d = this.camera.position.distanceTo(m.pos);
       // Glint shrinks away as the camera closes in, revealing the model.
       const nearK = THREE.MathUtils.smoothstep(d, m.clearance * 12, m.clearance * 60);
@@ -1310,8 +1468,8 @@ export class SpaceScene {
       // Inside an Earth held at its minimum size, a low-orbit marker would be
       // buried in the globe; draw it over the top instead.
       m.marker.material.depthTest = m.pos.length() > drawnR * 1.01;
-      toCam.copy(this.camera.position).sub(m.pos);
-      m.occluded = rayHitsSphere(m.pos, toCam, drawnR);
+      _toCam.copy(this.camera.position).sub(m.pos);
+      m.occluded = rayHitsSphere(m.pos, _toCam, drawnR);
     }
 
     if (this.l2) {
@@ -1330,13 +1488,13 @@ export class SpaceScene {
       this.l2.clearance = 0.022 * d;
     }
 
-    for (const f of this._flows ?? []) f.userData.update(this._t);
+    for (const f of this._flows ?? []) if (f.visible) f.userData.update(this._t);
     this.earth.userData.tick(dt);
     // Earth turns at its real rate on the scene's clock: imperceptible live,
     // a full turn every ~86 s at 1,000x.
     if (this.rate !== 1 || (this._orientAt ?? 0) + 5 < this._t) this._orientEarth();
 
-    this._layoutLabels(H, tanHalf);
+    this._layoutLabels(H, tanHalf, dt);
 
     this._bakeReflections?.();
     this.viewLight.position.copy(this.camera.position);
@@ -1378,11 +1536,11 @@ export class SpaceScene {
   _fitMoon(H, tanHalf) {
     const m = this.moon;
     if (!m?.shown) return;
-    const toCam = this.camera.position.clone().sub(m.pos);
-    const truePx = (m.radius / (Math.max(1e-6, toCam.length()) * tanHalf)) * (H / 2);
+    _moonToCam.copy(this.camera.position).sub(m.pos);
+    const truePx = (m.radius / (Math.max(1e-6, _moonToCam.length()) * tanHalf)) * (H / 2);
     m.px = Math.max(truePx, MOON_MIN_PX);
     m.mesh.scale.setScalar(m.px / truePx);
-    m.occluded = rayHitsSphere(m.pos, toCam, EARTH_R * this.earthScale);
+    m.occluded = rayHitsSphere(m.pos, _moonToCam, EARTH_R * this.earthScale);
   }
 
   /**
@@ -1415,48 +1573,73 @@ export class SpaceScene {
   /**
    * Every telescope keeps a name tag. Placed in screen space, highest priority
    * first: each tag sits above its craft, or below, or a step further out, or
-   * beside it — whichever doesn't collide with a tag already placed. A tag
-   * with no free slot is hidden; the selected craft's tag always shows.
-   * Without this, zoomed out, Hubble and Fermi stack on the same few pixels
-   * of Earth and the three L2 craft on each other.
+   * beside it — whichever doesn't collide with a tag already placed. Slot
+   * hysteresis keeps a tag in its current free slot briefly before promoting it
+   * back, and smooth easing glides slot changes and fades so tags don't pop
+   * nervously while orbiting.
    */
-  _layoutLabels(H, tanHalf) {
+  _layoutLabels(H, tanHalf, dt = 0.016) {
     const cam = this.camera;
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
-    const rightward = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion);
+    const up = _lblUp.set(0, 1, 0).applyQuaternion(cam.quaternion);
+    const rightward = _lblRight.set(1, 0, 0).applyQuaternion(cam.quaternion);
     const rect = this._rect ?? { left: 0, top: 0, width: this._cssW || 1, height: this._cssH || 1 };
     const W = rect.width || 1;
-    const p = new THREE.Vector3();
+    const p = _lblP;
     const items = [];
     const sides = (px) => ({ up: px, down: px, right: px, left: px });
     // How far a model reaches from its own origin along the screen's axes. Its
     // bounding radius isn't enough: Euclid's tube stands well off-centre, and
     // its tag sat across the opening.
-    const mid = new THREE.Vector3();
-    const half = new THREE.Vector3();
-    const axis = new THREE.Vector3();
     const extents = (m, pxPerUnit) => {
-      m.box.getCenter(mid).applyQuaternion(m.craft.quaternion);
-      m.box.getSize(half).multiplyScalar(0.5);
-      const reach = (dir) => [0, 1, 2].reduce((sum, i) => sum + half.getComponent(i)
-        * Math.abs(axis.set(+(i === 0), +(i === 1), +(i === 2)).applyQuaternion(m.craft.quaternion).dot(dir)), 0);
-      const [ru, rr, cu, cr] = [reach(up), reach(rightward), mid.dot(up), mid.dot(rightward)];
+      m.box.getCenter(_lblMid).applyQuaternion(m.craft.quaternion);
+      m.box.getSize(_lblHalf).multiplyScalar(0.5);
+      const reach = (dir) => {
+        let sum = 0;
+        for (let i = 0; i < 3; i++) {
+          _lblAxis.set(+(i === 0), +(i === 1), +(i === 2)).applyQuaternion(m.craft.quaternion);
+          sum += _lblHalf.getComponent(i) * Math.abs(_lblAxis.dot(dir));
+        }
+        return sum;
+      };
+      const ru = reach(up);
+      const rr = reach(rightward);
+      const cu = _lblMid.dot(up);
+      const cr = _lblMid.dot(rightward);
       return {
         up: (ru + cu) * pxPerUnit, down: (ru - cu) * pxPerUnit,
         right: (rr + cr) * pxPerUnit, left: (rr - cr) * pxPerUnit,
       };
     };
 
+    const fadeOut = (l, step) => {
+      const st = l.userData._st;
+      if (REDUCED_MOTION || !st || st.alpha <= 0.015) {
+        if (st) { st.alpha = 0; st.slot = -1; }
+        l.visible = false;
+        return;
+      }
+      st.alpha += (0 - st.alpha) * step;
+      if (st.alpha <= 0.015) {
+        st.alpha = 0;
+        st.slot = -1;
+        l.visible = false;
+        return;
+      }
+      l.material.opacity = st.alpha;
+    };
+    const alphaK = REDUCED_MOTION ? 1 : 1 - Math.exp(-dt * 14);
+    const posK = REDUCED_MOTION ? 1 : 1 - Math.exp(-dt * 14);
+
     for (const l of this._labels) {
       const m = l.userData.marker;
-      if (m && !m.shown) { l.visible = false; continue; }
+      if (m && !m.shown) { fadeOut(l, alphaK); continue; }
       const anchor = l.userData.anchor;
       p.copy(anchor).project(cam);
-      if (p.z < -1 || p.z > 1) { l.visible = false; continue; }
+      if (p.z < -1 || p.z > 1) { fadeOut(l, alphaK); continue; }
       const tier = l.userData.tier ?? (l.userData.key === this.focus ? 'focus' : 'craft');
       // Earth's own tag only once Earth is too small to recognise.
-      if (tier === 'earth' && this._earthPx > 40) { l.visible = false; continue; }
-      if (tier === 'moon' && m.px > 60) { l.visible = false; continue; }
+      if (tier === 'earth' && this._earthPx > 40) { fadeOut(l, alphaK); continue; }
+      if (tier === 'moon' && m.px > 60) { fadeOut(l, alphaK); continue; }
       const k = { focus: 0.024, craft: 0.0165, l2: 0.018, earth: 0.0155, moon: 0.0155, ring: 0.0145 }[tier];
       const d = cam.position.distanceTo(anchor);
       const pxPerUnit = H / (2 * d * tanHalf);
@@ -1502,10 +1685,22 @@ export class SpaceScene {
         placed.push({ x0: ex - er, x1: ex + er, y0: ey - er, y1: ey + er });
       }
     }
-    const hits = (r) => placed.some((q) => r.x0 < q.x1 + 3 && r.x1 > q.x0 - 3 && r.y0 < q.y1 + 2 && r.y1 > q.y0 - 2);
+    const hits = (r) => {
+      for (let i = 0; i < placed.length; i++) {
+        const q = placed[i];
+        if (r.x0 < q.x1 + 3 && r.x1 > q.x0 - 3 && r.y0 < q.y1 + 2 && r.y1 > q.y0 - 2) return true;
+      }
+      return false;
+    };
+    const boxOf = (it, dx, dy) => ({
+      x0: it.sx + dx - it.wPx / 2, x1: it.sx + dx + it.wPx / 2,
+      y0: it.sy + dy - it.hPx / 2, y1: it.sy + dy + it.hPx / 2,
+    });
+
     for (const it of items) {
       const { l } = it;
-      if (it.alpha <= 0.01) { l.visible = false; continue; }
+      const st = l.userData._st ??= { slot: -1, dx: 0, dy: 0, alpha: 0, promoteT: 0 };
+      if (it.alpha <= 0.01) { fadeOut(l, alphaK); continue; }
       // Centre offset that leaves a few pixels between tag and what it names.
       const off = (px) => Math.max(it.hPx * 0.75, px + it.hPx * 0.5 + 6);
       const step = it.hPx * 1.15;
@@ -1521,33 +1716,69 @@ export class SpaceScene {
         [right, sign * step], [left, sign * step], [right, -sign * step], [left, -sign * step],
         [0, sign * (first + 2 * step)], [0, -sign * (second + 2 * step)],
       ];
-      let chosen = null;
-      for (const [dx, dy] of slots) {
-        const r = {
-          x0: it.sx + dx - it.wPx / 2, x1: it.sx + dx + it.wPx / 2,
-          y0: it.sy + dy - it.hPx / 2, y1: it.sy + dy + it.hPx / 2,
-        };
-        if (!hits(r)) { chosen = [dx, dy, r]; break; }
+
+      // Find the best (lowest-index) collision-free slot.
+      let bestIdx = -1;
+      let bestRect = null;
+      for (let i = 0; i < slots.length; i++) {
+        const r = boxOf(it, slots[i][0], slots[i][1]);
+        if (!hits(r)) { bestIdx = i; bestRect = r; break; }
       }
-      if (!chosen) {
-        if (it.tier !== 'focus') { l.visible = false; continue; }
+
+      // Slot hysteresis: if the previously chosen slot is still free, hold it
+      // until a strictly better slot stays clear for >= 0.25 s.
+      let chosenIdx = bestIdx;
+      let chosenRect = bestRect;
+      if (!REDUCED_MOTION && st.slot >= 0 && st.slot < slots.length && st.slot !== bestIdx) {
+        const prevRect = boxOf(it, slots[st.slot][0], slots[st.slot][1]);
+        if (!hits(prevRect)) {
+          if (bestIdx >= 0 && bestIdx < st.slot) {
+            st.promoteT += dt;
+            if (st.promoteT < 0.25) {
+              chosenIdx = st.slot;
+              chosenRect = prevRect;
+            } else {
+              st.promoteT = 0;
+            }
+          } else {
+            st.promoteT = 0;
+            chosenIdx = st.slot;
+            chosenRect = prevRect;
+          }
+        } else {
+          st.promoteT = 0;
+        }
+      } else {
+        st.promoteT = 0;
+      }
+
+      if (chosenIdx < 0) {
+        if (it.tier !== 'focus') { fadeOut(l, alphaK); continue; }
         // The focused tag always shows; with nowhere free it takes its first
         // slot — and still claims that space, or tags placed after it land on it.
-        const [dx, dy] = slots[0];
-        chosen = [dx, dy, {
-          x0: it.sx + dx - it.wPx / 2, x1: it.sx + dx + it.wPx / 2,
-          y0: it.sy + dy - it.hPx / 2, y1: it.sy + dy + it.hPx / 2,
-        }];
+        chosenIdx = 0;
+        chosenRect = boxOf(it, slots[0][0], slots[0][1]);
       }
-      const [dx, dy, r] = chosen;
-      placed.push(r);
+
+      const [dx, dy] = slots[chosenIdx];
+      placed.push(chosenRect);
+      const emerging = st.alpha <= 0.015;
+      st.slot = chosenIdx;
+      if (REDUCED_MOTION || emerging) {
+        st.dx = dx;
+        st.dy = dy;
+      } else {
+        st.dx += (dx - st.dx) * posK;
+        st.dy += (dy - st.dy) * posK;
+      }
+      st.alpha = REDUCED_MOTION ? it.alpha : st.alpha + (it.alpha - st.alpha) * alphaK;
       l.visible = true;
-      l.material.opacity = it.alpha;
+      l.material.opacity = st.alpha;
       const s = it.hPx / it.pxPerUnit; // world height that comes out at hPx
       l.scale.set(s * (l.userData.aspect ?? 3), s, 1);
       l.position.copy(l.userData.anchor)
-        .addScaledVector(up, -dy / it.pxPerUnit)
-        .addScaledVector(rightward, dx / it.pxPerUnit);
+        .addScaledVector(up, -st.dy / it.pxPerUnit)
+        .addScaledVector(rightward, st.dx / it.pxPerUnit);
     }
   }
 
@@ -1568,8 +1799,8 @@ export class SpaceScene {
 /** Does the segment from `p` along `d` (to the camera) pass through a sphere at the origin? */
 function rayHitsSphere(p, d, r) {
   const len = d.length();
-  const dir = d.clone().divideScalar(len);
-  const b = p.dot(dir);
+  if (len < 1e-9) return false;
+  const b = p.dot(d) / len;
   const c = p.lengthSq() - r * r;
   const disc = b * b - c;
   if (disc < 0) return false;

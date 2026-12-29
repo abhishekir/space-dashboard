@@ -112,8 +112,108 @@ a:hover { text-decoration: underline; }
 .tl-toggle:disabled { opacity: 0.45; cursor: not-allowed; }
 .tl-speeds { display: flex; gap: 4px; }
 .tl-speeds[hidden] { display: none; }
-.tl-speed { padding: 7px 9px; font-family: var(--mono); font-size: 11.5px; }
-.tl-toggle:focus-visible, .tl-speed:focus-visible { outline: 2px solid var(--accent, #9fb3ff); outline-offset: 2px; }
+.tl-speed { padding: 6px 9px; font-family: var(--mono); font-size: 11.5px; }
+.tl-icon-btn { padding: 6px 9px; gap: 0; }
+.tl-icon-btn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.tl-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 9px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(8, 11, 22, 0.82);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  min-width: 286px;
+}
+.tl-panel[hidden] { display: none; }
+.tl-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tl-play {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: #10141f;
+  background: var(--accent, #9fb3ff);
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 11px;
+  cursor: pointer;
+  transition: filter .16s;
+}
+.tl-play:hover { filter: brightness(1.1); }
+.tl-play:focus-visible { outline: 2px solid var(--accent, #9fb3ff); outline-offset: 2px; }
+.tl-play i { flex: none; width: 0; height: 0; border-left: 8px solid currentColor; border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
+.tl-play[data-state="pause"] i { width: 8px; height: 10px; border: 0 solid currentColor; border-width: 0 3px; }
+.tl-scrub-wrap { display: flex; flex-direction: column; gap: 4px; }
+.tl-scrub {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent, #9fb3ff) var(--pct, 0%), rgba(255, 255, 255, 0.18) var(--pct, 0%));
+  cursor: pointer;
+  margin: 4px 0 2px;
+}
+.tl-scrub::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid var(--accent, #9fb3ff);
+  box-shadow: 0 0 8px rgba(0, 0, 0, 0.55);
+  cursor: grab;
+}
+.tl-scrub::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid var(--accent, #9fb3ff);
+  box-shadow: 0 0 8px rgba(0, 0, 0, 0.55);
+  cursor: grab;
+}
+.tl-scrub:focus-visible { outline: 2px solid var(--accent, #9fb3ff); outline-offset: 3px; }
+.tl-bounds {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--ink-3);
+}
+.fullview-exit {
+  position: absolute;
+  top: 16px;
+  right: 22px;
+  z-index: 4;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--ink);
+  background: rgba(8, 11, 22, 0.8);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 7px 12px;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  transition: border-color .18s, background .18s;
+}
+.fullview-exit[hidden] { display: none; }
+.fullview-exit:hover { border-color: rgba(255, 255, 255, 0.28); background: rgba(20, 26, 48, 0.9); }
+.fullview-exit svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.tl-toggle:focus-visible, .tl-speed:focus-visible, .fullview-exit:focus-visible { outline: 2px solid var(--accent, #9fb3ff); outline-offset: 2px; }
 /* Fast-forward glyph; a pause-like pair of bars while the time-lapse runs. */
 .tl-icon {
   width: 0; height: 0;
@@ -377,8 +477,15 @@ a:hover { text-decoration: underline; }
 .fl-other span { position: absolute; left: 20px; top: -9px; white-space: nowrap; text-shadow: 0 1px 6px #000; }
 .fl-other:hover i { background: rgba(255, 255, 255, 0.2); }
 
-/* The whole window for the flight: the reading panel and credits step aside. */
-body.is-fullview .panel-inner, body.is-fullview #legal { visibility: hidden; }
+/* Cinema / Full-View mode: reading panel, top bar and credits step aside across all tabs. */
+body.is-fullview .panel-inner,
+body.is-fullview #legal,
+body.is-fullview #topbar { visibility: hidden; pointer-events: none; }
+body.is-fullview .timelapse,
+body.is-fullview .fl-top { top: 16px; }
+body.is-fullview #vignette {
+  background: radial-gradient(ellipse 130% 100% at 50% 48%, transparent 52%, rgba(3, 5, 12, 0.52) 100%);
+}
 body.is-fullview .fl { left: 0; }
 body.is-fullview .fl-other { left: 0; }
 body.is-fullview .fl-bottom { bottom: 26px; }
@@ -604,15 +711,16 @@ body.is-launch.is-fullview #vignette { background: linear-gradient(0deg, rgba(3,
 
 /* ---------------------------- Cards ---------------------------- */
 
+/* Dark-glass surface without per-card backdrop-filter: 5+ stacked GPU blurs
+   over a 60 fps WebGL canvas cost several ms/frame on integrated GPUs. */
 .card {
   position: relative;
-  background: var(--glass);
+  background: linear-gradient(180deg, rgba(14, 20, 38, 0.85) 0%, rgba(9, 13, 26, 0.79) 100%);
   border: 1px solid var(--line);
   border-radius: 14px;
   padding: 15px 17px 17px;
-  backdrop-filter: blur(20px) saturate(1.25);
-  -webkit-backdrop-filter: blur(20px) saturate(1.25);
-  box-shadow: 0 8px 34px rgba(0, 0, 0, 0.42);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 8px 30px rgba(0, 0, 0, 0.45);
+  contain: layout style;
 }
 /* Accent hairline along the top edge, brightest at the left. */
 .card::before {
@@ -823,25 +931,52 @@ body.is-launch.is-fullview #vignette { background: linear-gradient(0deg, rgba(3,
 .timeline {
   list-style: none;
   margin: 0;
-  padding: 0 0 0 17px;
+  padding: 2px 2px 2px 17px;
   border-left: 1px solid var(--line);
   display: grid;
-  gap: 12px;
+  gap: 8px;
   max-height: 260px;
   overflow-y: auto;
   scrollbar-width: thin;
 }
-.timeline li { position: relative; }
+.timeline li { position: relative; border-radius: 8px; transition: background .18s; }
 .timeline li::before {
   content: "";
   position: absolute;
   left: -21px;
-  top: 5px;
+  top: 9px;
   width: 7px; height: 7px;
   border-radius: 50%;
   background: var(--accent-dim);
   border: 1px solid var(--accent);
+  transition: background .18s, box-shadow .18s, transform .18s;
 }
+.timeline li.is-past::before { background: var(--accent); opacity: 0.7; }
+.timeline li.is-active {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.timeline li.is-active::before {
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+  transform: scale(1.28);
+}
+.timeline .t-btn {
+  appearance: none;
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  padding: 5px 8px;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: background .16s;
+}
+.timeline .t-btn:hover { background: rgba(255, 255, 255, 0.06); }
+.timeline .t-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.timeline .t-static { padding: 4px 2px; }
 .timeline .t-time {
   font-family: var(--mono);
   font-size: 11px;
@@ -853,6 +988,7 @@ body.is-launch.is-fullview #vignette { background: linear-gradient(0deg, rgba(3,
   color: var(--ink);
   margin-top: 2px;
 }
+.timeline li.is-active .t-label { color: #fff; font-weight: 560; }
 
 /* ---------------------------- Recent flights ---------------------------- */
 
@@ -1028,7 +1164,8 @@ body.is-launch.is-fullview #vignette { background: linear-gradient(0deg, rgba(3,
   .fl-mission { flex: 1; min-width: 0; padding: 0 10px; }
   .fl-mission > span { display: none; }
   .fl-mission select { flex: 1; min-width: 0; max-width: none; font-size: 12px; }
-  #fl-full, .fl-hint, .fl-text { display: none; }
+  #fl-full, #tl-full, .fullview-exit, .fl-hint, .fl-text { display: none; }
+  .tl-panel { min-width: 248px; padding: 8px 10px 7px; }
   .fl-bottom, body.is-fullview .fl-bottom { left: 12px; right: 12px; bottom: 10px; gap: 7px; }
   .fl-head { flex-direction: column; align-items: stretch; gap: 7px; }
   .fl-call { font-size: 17px; }

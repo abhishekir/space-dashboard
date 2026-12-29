@@ -81,7 +81,10 @@ function createStars({ count, radius }) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) } },
+    uniforms: {
+      uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
+      uBrightness: { value: 1 },
+    },
     vertexShader: /* glsl */ `
       attribute float aMag;
       varying vec3 vColor;
@@ -98,6 +101,7 @@ function createStars({ count, radius }) {
         gl_PointSize = (1.3 + 5.2 * pow(flux, 0.3)) * uPixelRatio;
       }`,
     fragmentShader: /* glsl */ `
+      uniform float uBrightness;
       varying vec3 vColor;
       varying float vGlint;
       void main() {
@@ -109,7 +113,7 @@ function createStars({ count, radius }) {
         float spike = vGlint * (smoothstep(0.08, 0.0, abs(d.x)) + smoothstep(0.08, 0.0, abs(d.y))) * (1.0 - r) * 0.5;
         a = max(a, spike);
         if (a < 0.01) discard;
-        gl_FragColor = vec4(vColor, a);
+        gl_FragColor = vec4(vColor * uBrightness, a);
       }`,
     vertexColors: true,
     transparent: true,
@@ -142,12 +146,12 @@ function createMilkyWay({ radius }) {
     depthWrite: false,
     transparent: true,
     blending: THREE.AdditiveBlending,
-    uniforms: { uMap: { value: null }, uGain: { value: 0.19 }, uContrast: { value: 2.1 } },
+    uniforms: { uMap: { value: null }, uGain: { value: 0.19 }, uContrast: { value: 2.1 }, uBrightness: { value: 1 } },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
       void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
-      uniform sampler2D uMap; uniform float uGain; uniform float uContrast;
+      uniform sampler2D uMap; uniform float uGain; uniform float uContrast; uniform float uBrightness;
       varying vec2 vUv;
       // A texel of the map is several pixels wide here, and the GPU's bilinear
       // filter shows its grid: the faint sky looked like woven cloth. A cubic
@@ -171,7 +175,7 @@ function createMilkyWay({ radius }) {
       void main() {
         vec3 c = smoothTexel(vUv);
         float l = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
-        gl_FragColor = vec4(c * pow(l, uContrast - 1.0) * uGain, 1.0);
+        gl_FragColor = vec4(c * pow(l, uContrast - 1.0) * uGain * uBrightness, 1.0);
       }`,
   });
   const mesh = new THREE.Mesh(skySphere(radius), mat);
@@ -191,22 +195,30 @@ function createMilkyWay({ radius }) {
  */
 export function createSky({ stars = Infinity, radius = 900 } = {}) {
   const sky = new THREE.Group();
+  const mw = createMilkyWay({ radius: radius * 1.07 });
   const field = createStars({ count: stars, radius });
-  sky.add(createMilkyWay({ radius: radius * 1.07 }), field);
+  sky.add(mw, field);
   sky.userData.radius = radius;
   sky.userData.material = field.material;
+  sky.userData.setBrightness = (b) => {
+    field.material.uniforms.uBrightness.value = b;
+    mw.material.uniforms.uBrightness.value = b;
+  };
   return sky;
 }
+
+const _eqAxisX = new THREE.Vector3(1, 0, 0);
+const _eqAxisZ = new THREE.Vector3(0, 0, 1);
+const _toEquatorial = new THREE.Quaternion().setFromAxisAngle(_eqAxisX, OBLIQUITY_J2000);
 
 /**
  * Rotation from Ecliptic J2000 into Earth-fixed coordinates (+Z north, +X
  * Greenwich) at `date`: the sky over the turning Earth at that moment.
  */
-export function eclipticToEarthFixed(date) {
-  const toEquatorial = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), OBLIQUITY_J2000);
-  return new THREE.Quaternion()
-    .setFromAxisAngle(new THREE.Vector3(0, 0, 1), -earthRotationAngle(date))
-    .multiply(toEquatorial);
+export function eclipticToEarthFixed(date, out = new THREE.Quaternion()) {
+  return out
+    .setFromAxisAngle(_eqAxisZ, -earthRotationAngle(date))
+    .multiply(_toEquatorial);
 }
 
 /** North galactic pole and Galactic Centre, ecliptic J2000. */

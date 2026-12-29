@@ -15,11 +15,12 @@ const PACES = {
   slow: { label: 'Slow', title: 'A quarter of the speed' },
 };
 const CAMERAS = {
-  cinematic: { label: 'Director', title: 'Cuts between cameras as the flight goes' },
-  chase: { label: 'Chase', title: 'Flying alongside' },
-  onboard: { label: 'Onboard', title: 'Bolted to the rocket, looking back' },
-  ground: { label: 'Ground', title: 'A long lens near the pad or landing site' },
+  cinematic: { label: 'Director', title: 'Cuts between cameras as the flight goes (1)' },
+  chase: { label: 'Chase', title: 'Flying alongside (2)' },
+  onboard: { label: 'Onboard', title: 'Bolted to the rocket, looking back (3)' },
+  ground: { label: 'Ground', title: 'A long lens near the pad or landing site (4)' },
 };
+const CAMERA_KEYS = Object.keys(CAMERAS);
 const nf = (n, d = 0) => n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 
 function clockText(t) {
@@ -44,7 +45,7 @@ const el = (tag, cls, text) => {
  * `ship`: the RocketScene. `canvas`: what to drag on. `still`: the viewer prefers
  * less motion. `onMission`: called once a mission picked from the list has loaded.
  */
-export function createLaunchControls({ ship, canvas, still, onMission = () => {} }) {
+export function createLaunchControls({ ship, canvas, still, onMission = () => {}, onTime = () => {}, onFullToggle = null }) {
   const q = (id) => document.getElementById(`fl-${id}`);
   const root = q('root');
   const ui = Object.fromEntries(['clock', 'rate', 'height', 'heightUnit', 'speed', 'who', 'call', 'text', 'track', 'chapters', 'play', 'playLabel',
@@ -106,12 +107,13 @@ export function createLaunchControls({ ship, canvas, still, onMission = () => {}
     const F = ship.flight;
     return !!F?.flight && F.chapter === F.chapters.length - 1 && F.s >= F.current.length - 0.01;
   };
-  ui.play.addEventListener('click', () => {
+  const togglePlay = () => {
     const F = flight();
     if (!F) return;
     if (!state.playing && atEnd()) F.seek(0, 0);
     setPlaying(!state.playing);
-  });
+  };
+  ui.play.addEventListener('click', togglePlay);
 
   ui.mission.addEventListener('change', () => {
     ship.loadMission(ui.mission.selectedIndex);
@@ -119,25 +121,29 @@ export function createLaunchControls({ ship, canvas, still, onMission = () => {}
     onMission();
   });
 
-  ui.sound.addEventListener('click', () => {
+  const toggleSound = () => {
     const on = sound.toggle();
     ui.sound.setAttribute('aria-pressed', String(on));
-  });
+  };
+  ui.sound.addEventListener('click', toggleSound);
 
-  const setFull = (on) => {
+  const setFullLocal = (on) => {
     document.body.classList.toggle('is-fullview', on);
     ui.full.setAttribute('aria-pressed', String(on));
     ship.panelShift = on ? 0 : 0.15;
     ship.resize();
     measureBox();
   };
-  ui.full.addEventListener('click', () => setFull(!document.body.classList.contains('is-fullview')));
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && document.body.classList.contains('is-fullview')) setFull(false);
-  });
-  // The narrow layout has no full view, nor the button to leave it by: turning a
-  // tablet on its side and back would strand the panel out of sight.
-  window.matchMedia('(max-width: 900px)').addEventListener('change', (e) => { if (e.matches) setFull(false); });
+  const triggerFull = (on) => (onFullToggle ? onFullToggle(on) : setFullLocal(on));
+  ui.full.addEventListener('click', () => triggerFull(!document.body.classList.contains('is-fullview')));
+  if (!onFullToggle) {
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && document.body.classList.contains('is-fullview')) setFullLocal(false);
+    });
+    // The narrow layout has no full view, nor the button to leave it by: turning a
+    // tablet on its side and back would strand the panel out of sight.
+    window.matchMedia('(max-width: 900px)').addEventListener('change', (e) => { if (e.matches) setFullLocal(false); });
+  }
 
   /* ------------------------------ Chapters ------------------------------ */
 
@@ -253,6 +259,83 @@ export function createLaunchControls({ ship, canvas, still, onMission = () => {}
   ui.follow.addEventListener('click', follow);
   ui.other.addEventListener('click', follow);
 
+  /** Shift mission time by `dtSec` seconds, crossing chapter boundaries cleanly. */
+  const nudgeMissionTime = (dtSec) => {
+    const F = flight();
+    if (!F?.flight) return;
+    const ch = F.current;
+    const targetT = F.t + dtSec;
+    if (targetT >= ch.t0 && targetT <= ch.t1) {
+      seek(F.chapter, ch.show(targetT));
+    } else if (dtSec < 0 && F.chapter > 0) {
+      const prev = F.chapters[F.chapter - 1];
+      seek(F.chapter - 1, targetT >= prev.t0 && targetT <= prev.t1 ? prev.show(targetT) : Math.max(0, prev.length - 0.1));
+    } else if (dtSec > 0 && F.chapter < F.chapters.length - 1) {
+      const next = F.chapters[F.chapter + 1];
+      seek(F.chapter + 1, targetT >= next.t0 && targetT <= next.t1 ? next.show(targetT) : 0);
+    } else {
+      seek(F.chapter, dtSec < 0 ? 0 : ch.length);
+    }
+  };
+
+  /** Jump straight to a published mission-timeline moment (in seconds from T0). */
+  const jumpToTime = (t, label = '') => {
+    const F = flight();
+    if (!F?.flight || !Number.isFinite(t)) return false;
+    const chs = F.chapters;
+    let idx = -1;
+    const isShipReturn = F.key === 'starship' && /ship|re-?entry|splashdown|flap/i.test(label);
+    const isBoosterBack = !isShipReturn && /booster|touchdown|landing|entry|boostback|catch/i.test(label);
+    if (isBoosterBack) {
+      idx = chs.findIndex((c) => c.id === 'landing' && t >= c.t0 - 15 && t <= c.t1 + 15);
+    } else if (isShipReturn) {
+      idx = chs.findIndex((c) => c.id === 'return' && t >= c.t0 - 15 && t <= c.t1 + 15);
+    }
+    if (idx < 0) idx = chs.findIndex((c) => t >= c.t0 - 1 && t <= c.t1 + 1);
+    if (idx < 0) {
+      let bestD = Infinity;
+      chs.forEach((c, i) => {
+        const d = t < c.t0 ? c.t0 - t : t > c.t1 ? t - c.t1 : 0;
+        if (d < bestD) { bestD = d; idx = i; }
+      });
+    }
+    if (idx < 0) return false;
+    const ch = chs[idx];
+    const clampedT = Math.max(ch.t0, Math.min(ch.t1, t));
+    seek(idx, ch.show(clampedT));
+    return true;
+  };
+
+  // Launch simulator keyboard shortcuts (never hijack form inputs or modified keys).
+  window.addEventListener('keydown', (e) => {
+    const F = flight();
+    if (!F?.flight || e.metaKey || e.ctrlKey || e.altKey) return;
+    const target = e.target;
+    if (target?.closest?.('input, select, textarea, [contenteditable=""], [contenteditable="true"]')) return;
+
+    if (e.code === 'Space' || e.key === ' ') {
+      if (target?.closest?.('button, a')) return;
+      e.preventDefault();
+      togglePlay();
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      if (target === ui.track || target?.closest?.('#tabs')) return;
+      e.preventDefault();
+      nudgeMissionTime(e.key === 'ArrowRight' ? 5 : -5);
+    } else if (e.key >= '1' && e.key <= '4') {
+      const cam = CAMERA_KEYS[Number(e.key) - 1];
+      if (cam) { e.preventDefault(); setCamera(cam); }
+    } else if (e.key === 'm' || e.key === 'M') {
+      e.preventDefault();
+      toggleSound();
+    } else if (e.key === 'f' || e.key === 'F') {
+      if (F.other()) { e.preventDefault(); follow(); }
+    } else if (e.key === '[') {
+      if (F.chapter > 0) { e.preventDefault(); jump(F.chapter - 1); }
+    } else if (e.key === ']') {
+      if (F.chapter < F.chapters.length - 1) { e.preventDefault(); jump(F.chapter + 1); }
+    }
+  });
+
   /* ------------------------ Looking round by hand ------------------------ */
 
   let zoomLeft = 0; // log of the zoom still to be eased through
@@ -364,6 +447,7 @@ export function createLaunchControls({ ship, canvas, still, onMission = () => {}
     const o = F.other();
     ui.follow.hidden = !o;
     if (o) put(ui.follow, 'follow', `Follow the ${o.id === 'booster' ? (F.flight.heavy ? 'side booster' : 'booster') : falcon ? 'second stage' : 'ship'} instead`);
+    onTime(r.t, F);
   }
 
   // Cached canvas box so placeOther never triggers a synchronous layout each frame.
@@ -427,7 +511,7 @@ export function createLaunchControls({ ship, canvas, still, onMission = () => {}
       root.hidden = true;
       clearPointers();
       sound.set(0);
-      if (document.body.classList.contains('is-fullview')) setFull(false);
+      if (!onFullToggle && document.body.classList.contains('is-fullview')) setFullLocal(false);
     },
     /** Once a frame, before the scene draws. */
     frame(dt) {
@@ -442,8 +526,11 @@ export function createLaunchControls({ ship, canvas, still, onMission = () => {}
       }
       if (state.playing && !state.scrub) advance(dt);
       refresh();
-      sound.set(state.playing ? F.loudness() : 0, F.key === 'starship');
+      const altKm = (F._o?.h ?? 0) / 1000;
+      sound.set(state.playing ? F.loudness() : 0, F.key === 'starship', altKm);
     },
+    jumpToTime,
+    measureBox,
     get playing() { return state.playing; },
     setPlaying,
   };

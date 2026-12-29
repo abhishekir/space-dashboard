@@ -81,7 +81,7 @@ precision highp float;
 precision highp sampler3D;
 uniform sampler3D uNoise;
 uniform float uR; uniform float uLen; uniform float uWide; uniform float uSpread; uniform float uPower;
-uniform float uT; uniform float uFloor; uniform float uDiamonds; uniform float uRough;
+uniform float uT; uniform float uFloor; uniform float uDiamonds; uniform float uRough; uniform float uPressure;
 uniform vec3 uHot; uniform vec3 uMid; uniform vec3 uCool; uniform vec3 uThin; uniform float uFlow;
 varying vec3 vPos; varying vec3 vCam;
 
@@ -89,7 +89,7 @@ float radiusAt(float y) {
   float s = y / uR;
   // Squeezed column in thick air, opening bell in thin.
   float column = 0.92 + 0.016 * s + 0.0002 * s * s;
-  float bell = 1.0 + 1.25 * pow(s, 0.62);
+  float bell = 1.0 + 1.25 * pow(max(s, 0.0), 0.62);
   return uR * mix(column, bell, uSpread);
 }
 
@@ -106,6 +106,9 @@ void main() {
   float t1 = min(far.x, min(far.y, far.z));
   if (t1 <= t0) discard;
 
+  // Mach shock diamonds appear only in dense lower-atmosphere air (pressure > 0.2).
+  float machMask = smoothstep(0.2, 0.55, uPressure) * uDiamonds;
+
   const int N = 40;
   float dt = (t1 - t0) / float(N);
   float t = t0 + dt * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
@@ -115,7 +118,10 @@ void main() {
     float y = max(-p.y, 0.0);
     float along = y / uLen;
     float rb = radiusAt(y);
-    float r = length(p.xz) / rb;
+    // Prandtl-Meyer expansion/compression cells gently pinch the exhaust column at each shock node.
+    float cellPhase = 6.28318 * y / (uR * 2.85) + 0.14 * sin(uT * 38.0);
+    float pinch = 1.0 - 0.15 * machMask * exp(-along * 3.0) * cos(cellPhase);
+    float r = length(p.xz) / max(rb * pinch, 1e-4);
     if (r > 1.9) continue;
     // Turbulence: carried down by the flow, rougher further from the nozzle.
     vec3 q = vec3(p.x, p.y + uT * uFlow, p.z) / (uR * 5.0);
@@ -128,13 +134,15 @@ void main() {
     float thin = uR / rb; thin *= thin;
     float fade = (1.0 - smoothstep(0.35, 1.0, along + n * 0.25)) * smoothstep(0.0, 0.004, along + 0.002);
     float cooling = exp(-along * mix(2.4, 5.0, uSpread));
-    // Standing shock waves: bright beads down the core, in thick air only.
-    float bead = uDiamonds * pow(max(0.5 + 0.5 * cos(6.28318 * y / (uR * 3.3)), 0.0), 5.0) * exp(-r * r * 16.0) * exp(-along * 3.5) * (1.0 - uSpread);
-    float heat = clamp(core * cooling * 1.5 + bead, 0.0, 1.0);
+    // Mach shock diamonds: bright conical compression disks & chevron waves down the sea-level core.
+    float chevron = pow(max(0.5 + 0.5 * cos(cellPhase - r * 1.45), 0.0), 6.0);
+    float disk = pow(max(0.5 + 0.5 * cos(cellPhase), 0.0), 10.0);
+    float bead = machMask * (disk * exp(-r * r * 20.0) * 1.35 + chevron * exp(-r * r * 8.5) * 0.55) * exp(-along * 3.2) * (1.0 - uSpread);
+    float heat = clamp(core * cooling * 1.5 + bead * 1.25, 0.0, 1.0);
     vec3 c = mix(uCool, uMid, clamp(body * cooling * 1.5, 0.0, 1.0));
     c = mix(c, uHot, heat);
     c = mix(c, uThin, uSpread * (1.0 - heat * 0.8) * 0.85);
-    sum += c * (body * (0.22 + 0.55 * cooling) + core * cooling * 1.5 + bead * 1.6) * fade * thin;
+    sum += c * (body * (0.22 + 0.55 * cooling) + core * cooling * 1.5 + bead * 2.1) * fade * thin;
   }
   // The floor: hot gas piles up against the ground.
   sum *= dt / uR * uPower;
@@ -150,7 +158,7 @@ export function createPlume({ radius, length, fuel = 'kerosene', power = 1, diam
     uNoise: { value: noiseTexture() },
     uR: { value: radius }, uLen: { value: length }, uWide: { value: radius * 2 },
     uSpread: { value: 0 }, uPower: { value: power }, uT: { value: 0 }, uFloor: { value: 1e6 },
-    uDiamonds: { value: diamonds }, uRough: { value: 0.55 }, uFlow: { value: 260 },
+    uDiamonds: { value: diamonds }, uRough: { value: 0.55 }, uFlow: { value: 260 }, uPressure: { value: 1 },
     uHot: { value: new THREE.Vector3(...f.hot) }, uMid: { value: new THREE.Vector3(...f.mid) },
     uCool: { value: new THREE.Vector3(...f.cool) }, uThin: { value: new THREE.Vector3(...f.thin) },
   };
@@ -185,6 +193,7 @@ export function createPlume({ radius, length, fuel = 'kerosene', power = 1, diam
     const column = 0.92 + 0.016 * s + 0.0002 * s * s;
     const wide = radius * (column + (open - column) * spread) * 1.7;
     uniforms.uSpread.value = spread;
+    uniforms.uPressure.value = pressure;
     uniforms.uR.value = radius;
     uniforms.uLen.value = len;
     uniforms.uWide.value = wide;

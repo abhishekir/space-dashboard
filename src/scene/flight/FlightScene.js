@@ -8,7 +8,7 @@ import {
 import { chaptersFor, callouts, OPENING } from '../../flight/program.js';
 import { createSkyEarth, sunlightAt, siteLook } from './skyEarth.js';
 import { createPlume, createNozzleFlames } from './plume.js';
-import { createSmoke, padCloud, trail } from './smoke.js';
+import { createSmoke, padCloud, delugeCloud, trail } from './smoke.js';
 import { falconPad, starbasePad, landingZone, droneShip, PLACES } from './sites.js';
 import { cargoFor, slotSatellites } from './cargo.js';
 import { shotsFor, CAMERAS } from './shots.js';
@@ -80,7 +80,30 @@ export function vehicleFor(key, launch, { payload = null } = {}) {
   });
 }
 
-const _m = new THREE.Matrix4(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _z = new THREE.Vector3(), _v = new THREE.Vector3();
+const _m = new THREE.Matrix4(), _basis = new THREE.Matrix4();
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _z = new THREE.Vector3(), _v = new THREE.Vector3();
+const _at = new THREE.Vector3(), _tail = new THREE.Vector3();
+const _up = new THREE.Vector3(), _fwd = new THREE.Vector3(), _across = new THREE.Vector3();
+const _sunEF = new THREE.Vector3(), _sunLoc = new THREE.Vector3();
+const _qSky = new THREE.Quaternion(), _siteAtHome = new THREE.Vector3(), _seaDir = new THREE.Vector2();
+const _mid = new THREE.Vector3(), _ctxAxis = new THREE.Vector3(), _ctxNormal = new THREE.Vector3();
+const _ctxMate = new THREE.Vector3(), _freePos = new THREE.Vector3();
+const _sunView = new THREE.Vector3(), _firePos = new THREE.Vector3(), _negBack = new THREE.Vector3();
+const _viewLook = new THREE.Vector3();
+
+function wrapAngle(a) {
+  let d = (a + Math.PI) % (Math.PI * 2);
+  if (d < 0) d += Math.PI * 2;
+  return d - Math.PI;
+}
+
+/** Pure finite-difference angular acceleration (rad/s²) for deterministic, scrubbable RCS jets. */
+function angularAccel(fn, t, dt = 0.6) {
+  const a0 = fn(t - dt);
+  const a1 = fn(t);
+  const a2 = fn(t + dt);
+  return (wrapAngle(a2 - a1) - wrapAngle(a1 - a0)) / (dt * dt);
+}
 
 export class FlightScene {
   constructor(renderer, { maxAniso = 1, still = false } = {}) {
@@ -105,7 +128,12 @@ export class FlightScene {
     // Enough to see a craft by in Earth's shadow, which the notes own up to.
     this.moon = new THREE.DirectionalLight(0x9fb8ff, 0);
     this.fire = new THREE.PointLight(0xffa860, 0, 0, 2);
-    this.scene.add(this.sun, this.sun.target, this.fill, this.moon, this.moon.target, this.fire);
+    // Warm bounce light off the flame trench & water-deluge steam deck during liftoff.
+    this.bounce = new THREE.PointLight(0xffb470, 0, 0, 2);
+    this.scene.add(this.sun, this.sun.target, this.fill, this.moon, this.moon.target, this.fire, this.bounce);
+    this._partBases = { booster: new THREE.Vector3(), side: new THREE.Vector3(), upper: new THREE.Vector3() };
+    this._ctx = {};
+    this._viewOut = { look: _viewLook, gap: 0 };
 
     // What metal reflects: this same sky, baked again as it changes.
     this._pmrem = new THREE.PMREMGenerator(renderer);
@@ -174,6 +202,26 @@ export class FlightScene {
       sides: v.sides.map((s) => plumeOn(s, eb.y - 0.05, main)),
     };
     this.flames = { booster: flamesOn(v.booster, eb), upper: flamesOn(v.upper, eu), sides: v.sides.map((s) => flamesOn(s, eb)) };
+    const rcsPair = (group, y, r, length, radius) => {
+      const pos = createRcsJet({ length, radius });
+      pos.position.set(0, y, r);
+      pos.rotation.x = Math.PI / 2;
+      const neg = createRcsJet({ length, radius });
+      neg.position.set(0, y, -r);
+      neg.rotation.x = -Math.PI / 2;
+      group.add(pos, neg);
+      return { pos, neg };
+    };
+    const rcsLen = starship ? 22 : 11;
+    const rcsRad = starship ? 4.4 : 2.3;
+    this.rcs = {
+      booster: rcsPair(v.booster, v.boosterHeight - (starship ? 5.2 : 2.8), v.radius * 1.02, rcsLen, rcsRad),
+      upper: rcsPair(v.upper, (starship ? v.upperHeight - 6.5 : 8.6), v.radius * 0.96, rcsLen * 0.85, rcsRad * 0.85),
+      sides: v.sides.map((s) => rcsPair(s, v.sideHeight - 2.6, v.radius * 1.02, rcsLen, rcsRad)),
+      dragon: mission.payload === 'dragon' && v.payload
+        ? rcsPair(v.payload, 3.2, v.radius * 1.02, 7.5, 1.6)
+        : null,
+    };
     if (f.ship) {
       this.plasma = createPlume({ radius: 9, length: 90, fuel: 'plasma', power: 1, diamonds: 0 });
       this.world.add(this.plasma);
@@ -217,7 +265,18 @@ export class FlightScene {
         width: wide * 0.9, count: 900, strength: starship ? 0.34 : 0.5, life: 34,
       }),
     ];
-    this.smoke = [{ mesh: createSmoke(launchSmoke, { tint: starship ? [0.92, 0.93, 0.95] : [0.88, 0.87, 0.86], deep: wide * 5 }), site: this.padSite, from: -4, to: 100 }];
+    this.smoke = [
+      { mesh: createSmoke(launchSmoke, { tint: starship ? [0.92, 0.93, 0.95] : [0.88, 0.87, 0.86], deep: wide * 5 }), site: this.padSite, from: -4, to: 100 },
+      {
+        mesh: createSmoke(delugeCloud({
+          from: -2.0, to: 8.0,
+          scale: starship ? 17 : heavy ? 13 : 9.5,
+          count: starship ? 400 : heavy ? 320 : 220,
+          power: starship ? 1.45 : heavy ? 1.2 : 0.9,
+        }), { tint: [0.97, 0.98, 1.0], deep: wide * 4 }),
+        site: this.padSite, from: -2.5, to: 44,
+      },
+    ];
     if (f.booster) {
       const e = f.events;
       const sea = f.landing === 'ship' || f.landing === 'sea';
@@ -250,7 +309,7 @@ export class FlightScene {
   }
 
   _addSite(built, at) {
-    const site = { ...built, ...at };
+    const site = { ...built, ...at, at: new THREE.Vector3() };
     this.world.add(site.group);
     this.sites.push(site);
     return site;
@@ -298,7 +357,7 @@ export class FlightScene {
     this.scene.remove(this.world);
     this.world.remove(this._shadowGround);
     this._old = { world: this.world, frames: 3 };
-    this.world = this.vehicle = this.plasma = this.shock = this.dispensed = this._second = null;
+    this.world = this.vehicle = this.plasma = this.shock = this.dispensed = this._second = this.rcs = null;
     this.flight = null;
   }
 
@@ -313,9 +372,15 @@ export class FlightScene {
    * ---------------------------------------------------------------- */
 
   seek(chapter, s) {
+    const prevChapter = this.chapter;
+    const prevT = this.t;
     this.chapter = clamp(chapter, 0, this.chapters.length - 1);
     this.s = clamp(s, 0, this.chapters[this.chapter].length);
     this.t = this.chapters[this.chapter].time(this.s).t;
+    // Invalidate baked metal reflections on chapter cuts or large scrubs so steel matches space/re-entry immediately.
+    if (this.chapter !== prevChapter || !Number.isFinite(prevT) || Math.abs(this.t - prevT) > 8) {
+      this._baked = null;
+    }
   }
 
   get current() { return this.chapters[this.chapter]; }
@@ -382,18 +447,19 @@ export class FlightScene {
     const lead = home ? f.ship(t).s : craft === 'booster' ? f.booster(t).s : f.upper(t).s;
     const place = home ? this._home : this._pad;
     const cos = Math.cos(lead[1]), sin = Math.sin(lead[1]);
-    const up = place.p.clone().multiplyScalar(cos).addScaledVector(place.dir, sin);
-    const fwd = place.p.clone().multiplyScalar(-sin).addScaledVector(place.dir, cos);
+    const up = _up.copy(place.p).multiplyScalar(cos).addScaledVector(place.dir, sin);
+    const fwd = _fwd.copy(place.p).multiplyScalar(-sin).addScaledVector(place.dir, cos);
     // In orbit Earth turns underneath; going up and coming down, it carries the rocket with it.
     if (!home && t > f.events.seco1) {
       const turn = -7.2921e-5 * (t - f.events.seco1);
       up.applyAxisAngle(_v.set(0, 0, 1), turn);
       fwd.applyAxisAngle(_v.set(0, 0, 1), turn);
     }
-    const across = new THREE.Vector3().crossVectors(fwd, up);
+    const across = _across.crossVectors(fwd, up);
     const when = new Date(this.net + t * 1000);
-    const s = sunDirectionEarthFixed(when);
-    return { lead, place, up, fwd, across, when, sun: new THREE.Vector3(s.dot(fwd), s.dot(up), s.dot(across)) };
+    const s = sunDirectionEarthFixed(when, _sunEF);
+    const sun = _sunLoc.set(s.dot(fwd), s.dot(up), s.dot(across));
+    return { lead, place, up, fwd, across, when, sun };
   }
 
   _layout() {
@@ -408,13 +474,13 @@ export class FlightScene {
     this._o = { h: lead[0], phi: lead[1], v: lead };
     this._toEarth = (this._toEarth ?? new THREE.Matrix3()).set(fwd.x, up.x, across.x, fwd.y, up.y, across.y, fwd.z, up.z, across.z);
     this._sunLocal = sun;
-    const basis = new THREE.Matrix4().makeBasis(fwd, up, across).transpose();
-    this.stars.quaternion.setFromRotationMatrix(basis).multiply(eclipticToEarthFixed(when));
+    _basis.makeBasis(fwd, up, across).transpose();
+    this.stars.quaternion.setFromRotationMatrix(_basis).multiply(eclipticToEarthFixed(when, _qSky));
 
     // --- the rocket ---
     const lift = (h, k) => k * (1 - smoothstep(1500, 15000, h));
     const mount = this.padSite.mount;
-    const at = new THREE.Vector3(), tail = new THREE.Vector3();
+    const at = _at, tail = _tail;
     const flying = !home;
     const upState = f.upper(t).s;
     const upAngle = upperAttitude(f, t);
@@ -444,7 +510,7 @@ export class FlightScene {
         }
         this._topple(f, t, e.touchdown, f.landing === 'sea' && !!boosterState, tail, (a) => { angle += a; });
         this._stand(v.booster, tail, angle);
-        this.parts.booster = { base: tail.clone(), angle, s };
+        this.parts.booster = { base: this._partBases.booster.copy(tail), angle, s };
         v.booster.visible = tail.length() < 9e4;
       }
     }
@@ -480,7 +546,7 @@ export class FlightScene {
         if (i === 1 && this._second) tail.x += this._second.phi * EARTH_R * home_;
         this._stand(side, tail, angle, k * 0.5 * smoothstep(2, 14, tau) * (1 - home_));
         side.visible = tail.length() < 9e4 && !(i === 1 && apart == null && t > e.landingBurnStart - 60);
-        if (i === 0) this.parts.side = { base: tail.clone(), angle, s };
+        if (i === 0) this.parts.side = { base: this._partBases.side.copy(tail), angle, s };
       });
       for (const st of v.struts) {
         st.visible = flying && t < f.boosterSep;
@@ -507,7 +573,7 @@ export class FlightScene {
       }
       this._stand(v.upper, tail, angle);
       v.upper.visible = home || tail.length() < 9e4;
-      this.parts.upper = { base: tail.clone(), angle, s };
+      this.parts.upper = { base: this._partBases.upper.copy(tail), angle, s };
     }
 
     // --- places on the ground ---
@@ -527,17 +593,17 @@ export class FlightScene {
       site.group.rotation.z = -tilt;
       // A Falcon pad's tower goes on the side the cameras are not.
       if (site === this.padSite && f.key !== 'starship') site.group.scale.z = this._side();
-      site.at = at.clone();
+      site.at.copy(at);
     }
     const focus = home ? this._home : chapter === 'landing' ? this._landing ?? this.padSite : this.padSite;
     this._focus = home ? { mount: this._home.tower ? this.padSite.mount : 0, tower: this._home.tower } : focus;
-    this._siteAt = home ? (this._rel(0, 0, at), at.clone()) : focus.at;
+    this._siteAt = home ? (this._rel(0, 0, _siteAtHome), _siteAtHome) : focus.at;
     this._shadowGround.position.copy(this._siteAt).add(_v.set(0, focus.sea || home ? 0 : 0.2, 0));
     if (f.landing === 'ship' && focus === this._landing) this._shadowGround.position.y -= 0.5;
     this._shadowGround.visible = this._siteAt.length() < 3000;
 
     const seaAz = place.look ? (place.look.sea - place.az) * DEG : 0;
-    this.sky.userData.ground(home || focus.sea ? (this._home?.tower && home ? place.look : null) : place.look, new THREE.Vector2(Math.cos(seaAz), Math.sin(seaAz)));
+    this.sky.userData.ground(home || focus.sea ? (this._home?.tower && home ? place.look : null) : place.look, _seaDir.set(Math.cos(seaAz), Math.sin(seaAz)));
     this.sky.userData.place({
       h: lead[0], toEarth: this._toEarth, sun: this._sunLocal, sitePos: this._siteAt,
       strength: 1 - smoothstep(60000, 160000, this._siteAt.length()), clock: this.clock,
@@ -735,7 +801,14 @@ export class FlightScene {
     this.fire.position.set(0, lead.y - reach, 0).applyQuaternion(g.quaternion).add(g.position);
     this.fire.color.setRGB(...(starship ? [0.95, 0.72, 0.95] : [1, 0.62, 0.3]));
     this.fire.intensity = power * (starship ? 11000 : 2100) * lerp(0.1, 1, thick);
-    const lamp = near ? power * (starship ? 26 : 4.2) : 0;
+    // Liftoff pad bounce-light off the deluge steam deck & flame trench (T−2 s to T+8 s).
+    const padWindow = near && this.craft === 'stack'
+      ? smoothstep(-2.4, -0.5, t) * (1 - smoothstep(4.5, 9.2, t)) * lead.on
+      : 0;
+    this.bounce.position.set(this._siteAt.x, this._siteAt.y + (starship ? 10 : 5), this._siteAt.z);
+    this.bounce.color.setRGB(1, starship ? 0.72 : 0.66, starship ? 0.56 : 0.36);
+    this.bounce.intensity = padWindow * (starship ? 15000 : f.heavy ? 5200 : 2400) * flick;
+    const lamp = near ? power * (starship ? 26 : 4.2) * (1 + 0.55 * padWindow) : 0;
     this.sky.userData.glow(this.fire.position, lamp * 1.0, lamp * (starship ? 0.72 : 0.6), lamp * (starship ? 0.9 : 0.3));
 
     // The camera's iris: open at dawn, closed a little under a high Sun.
@@ -764,11 +837,11 @@ export class FlightScene {
     return this.flight.key === 'starship' ? v.upperHeight : this.t > (this.flight.events.fairing ?? Infinity) + 4 ? 9.2 + (this.vehicle.payload ? 5.5 : 0) + 5 : v.upperHeight + 4;
   }
 
-  _middle() {
+  _middle(out = _mid) {
     const p = this._leadPart();
     const falcon = this.craft === 'upper' && this.flight.key !== 'starship';
     const L = this._length() - (falcon ? 10 : 0);
-    return new THREE.Vector3(Math.cos(p.angle), Math.sin(p.angle), 0).multiplyScalar(L / 2).add(p.base);
+    return out.set(Math.cos(p.angle), Math.sin(p.angle), 0).multiplyScalar(L / 2).add(p.base);
   }
 
   _leadPart() {
@@ -786,28 +859,37 @@ export class FlightScene {
     const p = this._leadPart();
     const v = this.vehicle;
     const starship = this.flight.key === 'starship';
-    return {
-      craft: this.craft, base: p.base, mid: this._middle(), H: this._length(), R: v.radius, side: this._side(),
-      axis: new THREE.Vector3(Math.cos(p.angle), Math.sin(p.angle), 0),
-      normal: new THREE.Vector3(Math.sin(p.angle), -Math.cos(p.angle), 0),
-      site: this._siteAt, mount: this._focus?.mount ?? 0, h: this._o.h, big: starship,
-      // The craft's own height without what it carries: where a camera can be bolted on.
-      // Falcon Heavy's other side booster, where the two land next door to each
-      // other. Not always: Roman's went to zones 8.6 km apart.
-      mate: this._second
-        && Math.hypot(this._second.phi * EARTH_R, this._second.z) >= 1
-        && Math.hypot(this._second.phi * EARTH_R, this._second.z) < 900
-        && this.craft === 'booster' && v.sides[1]?.visible
-        ? v.sides[1].position.clone().sub(v.sides[0].position).add(this._middle()) : null,
-      bare: this.craft === 'upper' || this.craft === 'ship' ? (starship ? v.upperHeight : 9.2) : this.craft === 'booster' ? this._length() : v.upperY,
-    };
+    const mid = this._middle(_mid);
+    const hasMate = this._second
+      && Math.hypot(this._second.phi * EARTH_R, this._second.z) >= 1
+      && Math.hypot(this._second.phi * EARTH_R, this._second.z) < 900
+      && this.craft === 'booster' && v.sides[1]?.visible;
+    const ctx = this._ctx;
+    ctx.craft = this.craft;
+    ctx.base = p.base;
+    ctx.mid = mid;
+    ctx.H = this._length();
+    ctx.R = v.radius;
+    ctx.side = this._side();
+    ctx.axis = _ctxAxis.set(Math.cos(p.angle), Math.sin(p.angle), 0);
+    ctx.normal = _ctxNormal.set(Math.sin(p.angle), -Math.cos(p.angle), 0);
+    ctx.site = this._siteAt;
+    ctx.mount = this._focus?.mount ?? 0;
+    ctx.h = this._o.h;
+    ctx.big = starship;
+    // Falcon Heavy's other side booster, where the two land next door to each
+    // other. Not always: Roman's went to zones 8.6 km apart.
+    ctx.mate = hasMate ? _ctxMate.copy(v.sides[1].position).sub(v.sides[0].position).add(mid) : null;
+    // The craft's own height without what it carries: where a camera can be bolted on.
+    ctx.bare = this.craft === 'upper' || this.craft === 'ship' ? (starship ? v.upperHeight : 9.2) : this.craft === 'booster' ? ctx.H : v.upperY;
+    return ctx;
   }
 
   _view(c) {
     const mode = this.cameraMode;
     if (mode === 'free') {
       const { yaw, pitch, dist } = this.free;
-      const pos = c.mid.clone().add(_v.set(Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw)).multiplyScalar(dist));
+      const pos = _freePos.copy(c.mid).add(_v.set(Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw)).multiplyScalar(dist));
       return { pos, look: c.mid, fov: 42 };
     }
     if (mode !== 'cinematic') {
@@ -851,7 +933,9 @@ export class FlightScene {
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
     this.stars.position.copy(cam.position);
-    this.view = { look: look.clone(), gap };
+    this._viewOut.look.copy(look);
+    this._viewOut.gap = gap;
+    this.view = this._viewOut;
   }
 
   /** 0–1: how loud the engines would be at the camera. Bolted to the rocket, some still comes through the frame in space. */
@@ -928,6 +1012,72 @@ export class FlightScene {
     fly(plumes.upper, flames.upper, burn.upper, this.parts.upper.s, v.upper, v.engines.upper.y);
     v.sides.forEach((s, i) => fly(plumes.sides[i], flames.sides[i], burn.sides, this.parts.side?.s ?? bs, s, v.engines.booster.y));
 
+    // Deterministic cold-gas RCS thruster puffs derived from finite-difference angular acceleration.
+    if (this.rcs) {
+      const e = f.events;
+      const setPair = (pair, posOn, negOn, p) => {
+        pair.pos.userData.set(posOn, p, t);
+        pair.neg.userData.set(negOn, p, t);
+      };
+      const pulse = (a, b, amp = 0.72) => (Number.isFinite(a) && Number.isFinite(b)
+        ? smoothstep(a, a + 0.3, t) * (1 - smoothstep(b - 0.5, b, t)) * amp * (0.58 + 0.42 * Math.sin(t * 16.0))
+        : 0);
+      const duty = 0.62 + 0.38 * Math.sin(t * 19.0);
+
+      // Booster RCS (single-stick F9/Starship on v.booster, side boosters on v.sides for FH).
+      const bReturning = f.booster && t >= f.boosterSep && t < (e.touchdown ?? Infinity) - 1.5;
+      const bState = f.heavy ? (this.parts.side?.s ?? bs) : bs;
+      const bP = pressureRatio(bState[0]);
+      const bThin = smoothstep(3500, 16000, bState[0]);
+      let bPos = 0, bNeg = 0;
+      if (bReturning && this.craft !== 'ship') {
+        const alpha = angularAccel((tau) => boosterAttitude(f, tau), t, 0.55);
+        const mag = clamp((Math.abs(alpha) - 0.0012) * 32, 0, 1) * (0.35 + 0.65 * bThin) * duty;
+        if (alpha > 0) bPos = mag; else bNeg = mag;
+        const sepTrim = pulse(f.boosterSep + 0.4, f.boosterSep + 6.5, 0.65);
+        const flipKick = pulse(f.boosterSep + 3.5, Math.min(f.boosterSep + 18, e.boostbackStart ?? f.boosterSep + 15), 0.55);
+        bPos = Math.max(bPos, sepTrim + flipKick * 0.75);
+        bNeg = Math.max(bNeg, sepTrim * 0.6);
+      }
+      if (f.heavy) {
+        setPair(this.rcs.booster, 0, 0, bP);
+        for (const sPair of this.rcs.sides) setPair(sPair, bPos, bNeg, bP);
+      } else {
+        setPair(this.rcs.booster, bPos, bNeg, bP);
+      }
+
+      // Upper stage / Ship RCS.
+      const uState = this.parts.upper.s;
+      const uP = pressureRatio(uState[0]);
+      const home = this.craft === 'ship';
+      let uPos = 0, uNeg = 0;
+      if (home && t < (e.shipTouchdown ?? Infinity) - 1.5) {
+        const alpha = angularAccel((tau) => shipAttitude(f, tau), t, 0.55);
+        const mag = clamp((Math.abs(alpha) - 0.001) * 30, 0, 1) * duty;
+        if (alpha > 0) uPos = mag; else uNeg = mag;
+        const trim = pulse(e.deorbitStart - 6, e.deorbitStart, 0.55);
+        uPos = Math.max(uPos, trim);
+        uNeg = Math.max(uNeg, trim * 0.6);
+      } else if (!home && t >= e.sep) {
+        const alpha = angularAccel((tau) => upperAttitude(f, tau), t, 0.7);
+        const mag = clamp((Math.abs(alpha) - 0.0005) * 48, 0, 1) * duty;
+        if (alpha > 0) uPos = mag; else uNeg = mag;
+        const sepPuff = pulse(e.sep + 0.25, e.sep + 4.0, 0.58);
+        const ullage = pulse((e.ses2 ?? Infinity) - 4.5, e.ses2 ?? Infinity, 0.62);
+        const deployTrim = pulse((e.deploy ?? Infinity) - 1.5, (e.deploy ?? Infinity) + 4.5, 0.5);
+        uPos = Math.max(uPos, sepPuff, ullage, deployTrim);
+        uNeg = Math.max(uNeg, sepPuff * 0.7, ullage * 0.7, deployTrim * 0.7);
+      }
+      setPair(this.rcs.upper, uPos, uNeg, uP);
+
+      // Dragon cold-gas Draco thrusters pulsing as it separates from Stage 2.
+      if (this.rcs.dragon) {
+        const dSep = pulse((e.deploy ?? Infinity) + 0.4, (e.deploy ?? Infinity) + 9.5, 0.85);
+        const dTrim = pulse((e.deploy ?? Infinity) + 2.5, (e.deploy ?? Infinity) + 14.0, 0.5);
+        setPair(this.rcs.dragon, dSep, dTrim, uP);
+      }
+    }
+
     // Air squeezed round the nose near the speed of sound.
     const st = this._leadPart().s;
     const speed = Math.hypot(st[2], st[3]);
@@ -947,15 +1097,16 @@ export class FlightScene {
     if (this.plasma) {
       const hot = this.craft === 'ship' ? this.heat : 0;
       this.shock.visible = hot > 0.01;
-      const m = this._middle();
+      const m = this._middle(_mid);
       if (hot > 0.01) {
         const s = this.parts.upper.s;
         const back = _a.set(-s[3], -s[2], 0).normalize();
+        _negBack.copy(back).negate();
         // The wake streams up and back; the box it is drawn in is long across the hull.
         this.plasma.position.copy(m).addScaledVector(back, -3);
         const axis = _b.set(Math.cos(this.parts.upper.angle), Math.sin(this.parts.upper.angle), 0);
         const along = axis.addScaledVector(back, -axis.dot(back)).normalize();
-        _m.makeBasis(along, back.clone().negate(), _z.crossVectors(along, back.clone().negate()));
+        _m.makeBasis(along, _negBack, _z.crossVectors(along, _negBack));
         this.plasma.quaternion.setFromRotationMatrix(_m);
         this.plasma.scale.set(2.6, 1, 0.62);
         this.shock.material.uniforms.uA.value = hot;
@@ -965,26 +1116,26 @@ export class FlightScene {
     }
 
     // Smoke.
-    const sunView = _v.copy(this._sunLocal).transformDirection(this.camera.matrixWorldInverse).clone();
+    _sunView.copy(this._sunLocal).transformDirection(this.camera.matrixWorldInverse);
     const c = this._sunColour;
     const lit = clamp(this._sunLocal.y * 3 + 0.35, 0.02, 1);
     const lead = this._leadBurn();
     const heat = lead.on * (f.key === 'starship' ? 2.8 : 2.6);
     const fire = f.key === 'starship' ? [1, 0.62, 0.42] : [1, 0.5, 0.18];
-    const firePos = this.fire.position.clone().applyMatrix4(this.camera.matrixWorldInverse);
+    _firePos.copy(this.fire.position).applyMatrix4(this.camera.matrixWorldInverse);
     for (const s of this.smoke) {
       const homeCloud = s.site === 'home';
       const on = t > s.from && t < s.to && (homeCloud ? this.craft === 'ship' : this.craft !== 'ship' && (s.site.group.visible || s.site.sea));
       s.group.visible = on;
       if (!on) continue;
       if (homeCloud) { s.group.position.copy(this._siteAt); } else { s.group.position.copy(s.site.at); s.group.rotation.z = s.site.group.rotation.z; }
-      if (s.site.mount && s !== this.smoke[0] && !homeCloud) s.group.position.y += f.landing === 'ship' ? s.site.mount : 0;
+      if (s.site.mount && s.site !== this.padSite && !homeCloud) s.group.position.y += f.landing === 'ship' ? s.site.mount : 0;
       const u = s.mesh.userData.uniforms;
-      u.uSun.value.copy(sunView);
+      u.uSun.value.copy(_sunView);
       u.uSunColor.value.set(c[0], c[1], c[2]).multiplyScalar(SUN_POWER / Math.PI * 0.8);
       u.uSky.value.set(0.32, 0.38, 0.47).multiplyScalar(lit * 0.55).addScalar(0.012);
       u.uFire.value.set(...fire).multiplyScalar(heat);
-      u.uFirePos.value.copy(firePos);
+      u.uFirePos.value.copy(_firePos);
       u.uFireSize.value = f.key === 'starship' ? 50 : 26;
       s.group.updateMatrixWorld();
       s.mesh.userData.update(t, this.camera);
@@ -1104,6 +1255,59 @@ function createShock(v) {
   m.renderOrder = 5;
   m.frustumCulled = false;
   m.visible = false;
+  return m;
+}
+
+/** Deterministic cold-gas RCS jet cone expanding into a ghostly vacuum fan at high altitude. */
+function createRcsJet({ length = 11, radius = 2.3 } = {}) {
+  // Cone apex at y = 0 (thruster nozzle), expanding outward to y = +1.
+  const geo = new THREE.ConeGeometry(1, 1, 18, 1, true);
+  geo.translate(0, -0.5, 0);
+  geo.rotateX(Math.PI);
+  const uniforms = { uA: { value: 0 }, uSpread: { value: 1 }, uT: { value: 0 } };
+  const material = new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: /* glsl */ `
+      uniform float uSpread;
+      varying float vAlong; varying float vFace;
+      void main() {
+        vAlong = clamp(position.y, 0.0, 1.0);
+        vec3 p = position;
+        // Tighter jet in air, wider fan in vacuum.
+        p.xz *= mix(0.34, 1.25, uSpread);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        vFace = abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz)));
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uA; uniform float uT;
+      varying float vAlong; varying float vFace;
+      void main() {
+        float axial = smoothstep(0.0, 0.08, vAlong) * pow(max(1.0 - vAlong, 0.0), 1.9);
+        float soft = pow(max(vFace, 0.0), 0.75);
+        float shimmer = 0.84 + 0.16 * sin(uT * 42.0 - vAlong * 18.0);
+        float a = uA * axial * soft * shimmer;
+        vec3 col = mix(vec3(0.68, 0.84, 1.0), vec3(0.95, 0.98, 1.0), pow(max(1.0 - vAlong, 0.0), 3.0));
+        gl_FragColor = vec4(col * a * 1.45, 1.0);
+      }`,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending, toneMapped: false,
+  });
+  const m = new THREE.Mesh(geo, material);
+  m.scale.set(radius, length, radius);
+  m.renderOrder = 6;
+  m.frustumCulled = false;
+  m.visible = false;
+  m.userData.set = (on, pressure, t) => {
+    m.visible = on > 0.02;
+    if (!m.visible) return;
+    const spread = clamp(1 - Math.sqrt(Math.max(pressure, 0)) * 0.9, 0.15, 1);
+    uniforms.uA.value = on;
+    uniforms.uSpread.value = spread;
+    uniforms.uT.value = t % 100;
+    const len = length * (0.55 + 0.45 * on) * (0.7 + 0.35 * spread);
+    m.scale.set(radius * (0.75 + 0.25 * on), len, radius * (0.75 + 0.25 * on));
+  };
   return m;
 }
 
