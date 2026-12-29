@@ -126,6 +126,10 @@ async function main() {
   // loop is slow enough that the flight would still be in progress at capture
   // time, and the screenshots would vary run to run.
   const page = await browser.newPage({ viewport: { width: 1600, height: 950 }, reducedMotion: 'reduce' });
+  // Under 2-vCPU SwiftShader (e.g. GitHub Actions), a heavy WebGL frame such as
+  // the launch simulator can take several seconds and starve the main thread;
+  // Playwright's click/screenshot checks span multiple frames and exceed 30 s.
+  page.setDefaultTimeout(90000);
 
   const pageErrors = [];
   const consoleErrors = [];
@@ -139,7 +143,7 @@ async function main() {
   });
 
   console.log(`→ ${target}`);
-  await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 60000 });
 
   const failures = [];
 
@@ -163,7 +167,6 @@ async function main() {
       await page.waitForFunction(
         (sel) => document.querySelectorAll(sel).length > 0,
         tab.statsSel,
-        { timeout: 40000 },
       );
     } catch {
       failures.push(`${tab.id}: no stat tiles rendered (${tab.statsSel})`);
