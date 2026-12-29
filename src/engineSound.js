@@ -4,6 +4,7 @@
  */
 export function createEngineSound() {
   let ctx = null, gain = null, filter = null, on = false;
+  let suspendTimer = 0, lastLevel = -1, lastDeep = null;
 
   function build() {
     ctx = new AudioContext();
@@ -45,15 +46,30 @@ export function createEngineSound() {
   return {
     toggle() {
       on = !on;
+      clearTimeout(suspendTimer);
       if (on && !ctx) build();
-      if (on) ctx.resume(); else gain?.gain.setTargetAtTime(0, ctx.currentTime, 0.1);
+      if (on) {
+        lastLevel = -1;
+        ctx.resume();
+      } else if (ctx && gain) {
+        const now = ctx.currentTime;
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setTargetAtTime(0, now, 0.08);
+        suspendTimer = setTimeout(() => { if (!on) ctx?.suspend(); }, 350);
+      }
       return on;
     },
     /** `level` 0–1; `deep`: a bigger rocket is lower as well as louder. */
     set(level, deep = false) {
       if (!ctx || !on) return;
-      gain.gain.setTargetAtTime(level * 0.5, ctx.currentTime, 0.12);
-      filter.frequency.setTargetAtTime((deep ? 180 : 260) + level * (deep ? 520 : 900), ctx.currentTime, 0.2);
+      if (Math.abs(level - lastLevel) < 1e-3 && deep === lastDeep) return;
+      lastLevel = level;
+      lastDeep = deep;
+      const now = ctx.currentTime;
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setTargetAtTime(level * 0.5, now, 0.12);
+      filter.frequency.cancelScheduledValues(now);
+      filter.frequency.setTargetAtTime((deep ? 180 : 260) + level * (deep ? 520 : 900), now, 0.2);
     },
   };
 }

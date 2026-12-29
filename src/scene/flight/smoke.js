@@ -66,6 +66,7 @@ export function puffAtlas() {
   atlas.minFilter = THREE.LinearMipmapLinearFilter;
   atlas.magFilter = THREE.LinearFilter;
   atlas.generateMipmaps = true;
+  atlas.userData.shared = true;
   atlas.needsUpdate = true;
   return atlas;
 }

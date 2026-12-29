@@ -26,6 +26,7 @@
  * `--seed` marks the output as the committed seed snapshot (real data,
  * captured live, flagged so the UI says "seed data" rather than "updated").
  */
+import { realpathSync } from 'node:fs';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,13 +60,29 @@ export const ROCKETS = {
   starship: { name: 'Starship', family: 'Starship', history: `search=Starship&lsp__id=${SPACEX}`, previous: 12 },
 };
 
-async function ll2(path) {
-  const res = await fetch(`${BASE}${path}`, { headers });
-  if (res.status === 429) {
-    throw new Error('LL2 rate limit hit (15/hr unauthenticated). Set LL2_API_KEY or LL2_DEV=1.');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function ll2(path, { attempts = 3 } = {}) {
+  let last = '';
+  for (let i = 0; i < attempts; i++) {
+    let res;
+    try {
+      res = await fetch(`${BASE}${path}`, { headers, signal: AbortSignal.timeout(30_000) });
+    } catch (err) {
+      last = err.message;
+      if (i === attempts - 1) break;
+      await sleep(500 * 2 ** i);
+      continue;
+    }
+    if (res.status === 429) {
+      throw new Error('LL2 rate limit hit (15/hr unauthenticated). Set LL2_API_KEY or LL2_DEV=1.');
+    }
+    if (res.ok) return res.json();
+    last = `HTTP ${res.status}`;
+    if (res.status < 500) throw new Error(`LL2 HTTP ${res.status} on ${path}`);
+    if (i < attempts - 1) await sleep(500 * 2 ** i);
   }
-  if (!res.ok) throw new Error(`LL2 HTTP ${res.status} on ${path}`);
-  return res.json();
+  throw new Error(`LL2 unavailable on ${path} after ${attempts} attempts (${last})`);
 }
 
 /** ISO-8601 duration ("PT2M20S", "-PT1H", "P1DT3H") -> seconds, or null. */
@@ -78,25 +95,28 @@ export function isoSeconds(s) {
 
 /** First-stage cores: serial, how many times flown, and where it lands. */
 function boosters(l) {
-  return (l.rocket?.launcher_stage ?? []).map((st) => ({
-    type: st.type ?? null, // "Core", "Side Booster" on Falcon Heavy
-    // LL2 fills unassigned cores with placeholders like "Unknown FH".
-    serial: /^unknown/i.test(st.launcher?.serial_number ?? '') ? null : (st.launcher?.serial_number ?? null),
-    flightNumber: st.launcher_flight_number ?? null,
-    reused: st.reused ?? null,
-    turnaroundDays: st.turn_around_time ? Math.round(isoSeconds(st.turn_around_time) / 86400) : null,
-    landing: st.landing ? {
-      attempt: st.landing.attempt ?? null,
-      success: st.landing.success ?? null,
-      description: st.landing.description ?? null,
-      location: st.landing.landing_location?.name ?? null,
-      abbrev: st.landing.landing_location?.abbrev ?? null,
-    } : null,
-  }));
+  return (l.rocket?.launcher_stage ?? []).map((st) => {
+    const turn = st.turn_around_time ? isoSeconds(st.turn_around_time) : null;
+    return {
+      type: st.type ?? null, // "Core", "Side Booster" on Falcon Heavy
+      // LL2 fills unassigned cores with placeholders like "Unknown FH".
+      serial: /^unknown/i.test(st.launcher?.serial_number ?? '') ? null : (st.launcher?.serial_number ?? null),
+      flightNumber: st.launcher_flight_number ?? null,
+      reused: st.reused ?? null,
+      turnaroundDays: turn != null ? Math.round(turn / 86400) : null,
+      landing: st.landing ? {
+        attempt: st.landing.attempt ?? null,
+        success: st.landing.success ?? null,
+        description: st.landing.description ?? null,
+        location: st.landing.landing_location?.name ?? null,
+        abbrev: st.landing.landing_location?.abbrev ?? null,
+      } : null,
+    };
+  });
 }
 
 /** Trim LL2's very large launch objects down to what the UI actually renders. */
-function shape(l) {
+export function shape(l) {
   return {
     id: l.id,
     name: l.name,
@@ -152,7 +172,7 @@ function shape(l) {
 }
 
 /** Outcome tally of the flights returned — labelled as such in the UI. */
-function tally(prev) {
+export function tally(prev) {
   const outcomes = { success: 0, failure: 0, other: 0 };
   const landings = { attempted: 0, succeeded: 0 };
   for (const l of prev) {
@@ -170,6 +190,16 @@ function tally(prev) {
   return { outcomes, landings };
 }
 
+/** Upcoming flights for one family, dropping anything already flown. */
+export function upcomingFor(up, prev, family) {
+  // LL2's "upcoming" keeps a launch listed for a while after liftoff, so a
+  // flight that has already flown (or is in flight) would read as "next".
+  // Anything in the history, or with a flown status, is not upcoming.
+  const flown = new Set(prev.map((l) => l.id));
+  const done = /^(success|failure|partial failure|in flight)$/i;
+  return up.filter((l) => l.family === family && !flown.has(l.id) && !done.test(l.status?.abbrev ?? ''));
+}
+
 async function main() {
   // 100 is LL2's page maximum: Falcon 9 alone can fill 60 upcoming slots,
   // and Starship's next flight is often months out at the end of the list.
@@ -184,12 +214,7 @@ async function main() {
   const rockets = {};
   Object.entries(ROCKETS).forEach(([key, r], i) => {
     const prev = (histories[i].results ?? []).map(shape).filter((l) => l.family === r.family);
-    // LL2's "upcoming" keeps a launch listed for a while after liftoff, so a
-    // flight that has already flown (or is in flight) would read as "next".
-    // Anything in the history, or with a flown status, is not upcoming.
-    const flown = new Set(prev.map((l) => l.id));
-    const done = /^(success|failure|partial failure|in flight)$/i;
-    const mine = up.filter((l) => l.family === r.family && !flown.has(l.id) && !done.test(l.status.abbrev ?? ''));
+    const mine = upcomingFor(up, prev, r.family);
     const next = mine[0] ?? null;
     rockets[key] = {
       name: r.name,
@@ -225,8 +250,10 @@ async function main() {
   }
 }
 
-main().catch(async (err) => {
-  console.error('fetch-spacex failed:', err.message);
-  if (!SEED) console.error(`  ${await keepLast(OUT, 'rockets')}`);
-  process.exit(1);
-});
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+  main().catch(async (err) => {
+    console.error('fetch-spacex failed:', err.message);
+    if (!SEED) console.error(`  ${await keepLast(OUT, 'rockets')}`);
+    process.exit(1);
+  });
+}

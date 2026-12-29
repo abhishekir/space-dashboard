@@ -37,6 +37,8 @@ export const SHIP_COLORS = {
 };
 
 const EARTH_R = 4; // scene units
+const REDUCED_MOTION = typeof matchMedia === 'function'
+  && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const DEG = Math.PI / 180;
 
 /** Geographic lat/lon (deg) + altitude (km) -> scene vector. +Z is north. */
@@ -169,7 +171,17 @@ export class RocketScene {
     };
     bakeEnvironment();
     // Drawn on the GPU, so a lost and restored context leaves it empty.
-    canvas.addEventListener('webglcontextrestored', () => { bakeEnvironment(); this.flight?.restore(); });
+    // Preventing default on webglcontextlost is required for restore to fire.
+    this._lost = false;
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this._lost = true;
+    });
+    canvas.addEventListener('webglcontextrestored', () => {
+      this._lost = false;
+      bakeEnvironment();
+      this.flight?.restore();
+    });
     this.scene.environmentIntensity = 1.35;
 
     // Lights reach both the bloomed scene and the post-bloom model layer. The
@@ -459,7 +471,7 @@ export class RocketScene {
     this.sky.quaternion.copy(vehicle ? SCENIC_SKY : this._skyFlight);
     // The stack turns on its own axis in front of fixed lights and a fixed
     // Earth; orbiting the camera instead would swing the backdrop out of view.
-    this.controls.autoRotate = !vehicle;
+    this.controls.autoRotate = !vehicle && !REDUCED_MOTION;
     this.composer.userData.bloom.threshold = vehicle ? BLOOM_THRESHOLD.vehicle : BLOOM_THRESHOLD.profile;
 
     const el = this.canvas.parentElement ?? this.canvas;
@@ -545,23 +557,32 @@ export class RocketScene {
    * all at once that froze the switch for a fifth of a second. `pause` resolves
    * when the page has a moment to spare; one thing is done in each.
    */
-  async prewarm(pause, vehicle = null) {
+  async prewarm(pause, vehicle = null, abort = () => false) {
     // Built a piece at a time: all at once is a 190 ms freeze on the page in front.
     if (vehicle) {
       for (const job of [() => puffAtlas(), () => this._flightScene(), () => vehicle()]) {
         await pause();
+        if (abort()) return;
         job();
       }
     }
     if (this.mode === 'flight' && this.missions.length) {
-      if (!this.flying) { await pause(); this.setMode('flight'); }
+      if (!this.flying) {
+        await pause();
+        if (abort() || this.mode !== 'flight') return;
+        this.setMode('flight');
+      }
       const f = this.flight;
       await pause();
+      if (abort() || !this.flying) return;
       f.seek(0, 0);
       f.update(0);
       await f.compile(this.composer.readBuffer);
-      await this._warmTextures(f.scene, pause);
+      if (abort() || !this.flying) return;
+      await this._warmTextures(f.scene, pause, abort);
+      if (abort() || !this.flying) return;
       await pause();
+      if (abort() || !this.flying) return;
       this.render(0);
       return;
     }
@@ -576,14 +597,17 @@ export class RocketScene {
     jobs.push(compileShaders(renderer, this.stack, camera, this.scene));
     camera.layers.mask = mask;
     await Promise.all(jobs);
+    if (abort()) return;
 
-    await this._warmTextures(this.scene, pause);
+    await this._warmTextures(this.scene, pause, abort);
+    if (abort()) return;
     await pause();
+    if (abort()) return;
     this.render(0);
   }
 
   /** Send a scene's pictures to the GPU one at a time, in moments the page has to spare. */
-  async _warmTextures(scene, pause) {
+  async _warmTextures(scene, pause, abort = () => false) {
     const textures = new Set();
     scene.traverse((o) => {
       for (const m of [o.material ?? []].flat()) {
@@ -594,11 +618,13 @@ export class RocketScene {
     });
     for (const t of textures) {
       await pause();
+      if (abort()) return;
       this.renderer.initTexture(t);
     }
   }
 
   render(dt) {
+    if (this._lost) return;
     this._t += dt;
     if (this.flying) {
       this.flight.update(dt);
@@ -609,23 +635,31 @@ export class RocketScene {
 
     if (this.mode === 'profile') {
       if (this.track?.length && this.tracer) {
-        // Loop the tracer along the planned track, ~18 s per pass.
-        const f = (this._t % 18) / 18;
-        // Between points, not at them: a jump every third frame read as stutter.
-        const at = f * (this.track.length - 1);
-        const idx = Math.floor(at);
-        this.tracer.position.lerpVectors(this.track[idx], this.track[Math.min(idx + 1, this.track.length - 1)], at - idx);
-        this.tracer.scale.setScalar(0.55 * (1 + Math.sin(this._t * 4) * 0.12));
+        if (REDUCED_MOTION) {
+          this.tracer.position.copy(this.track[0]);
+          this.tracer.scale.setScalar(0.55);
+        } else {
+          // Loop the tracer along the planned track, ~18 s per pass.
+          const f = (this._t % 18) / 18;
+          // Between points, not at them: a jump every third frame read as stutter.
+          const at = f * (this.track.length - 1);
+          const idx = Math.floor(at);
+          this.tracer.position.lerpVectors(this.track[idx], this.track[Math.min(idx + 1, this.track.length - 1)], at - idx);
+          this.tracer.scale.setScalar(0.55 * (1 + Math.sin(this._t * 4) * 0.12));
+        }
       }
-      this.flow?.userData.update(this._t);
+      if (!REDUCED_MOTION) this.flow?.userData.update(this._t);
       if (this.siteRing) {
-        const k = (this._t * 0.6) % 1;
-        this.siteRing.scale.setScalar(1 + k * 3);
-        this.siteRing.material.opacity = 0.85 * (1 - k);
+        this.siteRing.visible = !REDUCED_MOTION;
+        if (!REDUCED_MOTION) {
+          const k = (this._t * 0.6) % 1;
+          this.siteRing.scale.setScalar(1 + k * 3);
+          this.siteRing.material.opacity = 0.85 * (1 - k);
+        }
       }
-      this.earth.userData.tick(dt);
+      if (!REDUCED_MOTION) this.earth.userData.tick(dt);
     }
-    if (this.mode !== 'profile') {
+    if (this.mode !== 'profile' && !REDUCED_MOTION) {
       this.stack.rotation.y += dt * 0.14;
       this.backdrop.userData.tick(dt);
     }

@@ -145,23 +145,27 @@ export function shotsFor(chapter, f) {
       const list = [
         [-Infinity, (u, c) => around(c, lerp(-0.4, 0.1, u), 1.55, 0.35, 42)],
       ];
-      if (f.landing !== 'ship') {
+      if (f.landing !== 'ship' && Number.isFinite(e.boostbackStart) && Number.isFinite(e.boostbackEnd)) {
         list.push([e.boostbackStart - 1, (u, c) => around(c, lerp(0.6, 0.2, ease(u)), lerp(1.3, 1.7, u), 0.42, 42)]);
         list.push([lerp(e.boostbackStart, e.boostbackEnd, 0.55), (u, c) => aboard(c, c.H * (h ? 0.8 : 0.86), { off: 2, down: c.H * 0.6, fov: 70 })]);
         list.push([e.boostbackEnd + 2, (u, c) => around(c, lerp(1.0, 0.5, u), lerp(1.5, 1.1, u), lerp(0.25, 0.6, u), 42)]);
       } else {
         list.push([f.boosterSep + 9, (u, c) => around(c, lerp(0.9, 0.2, ease(u)), 1.5, lerp(0.35, 0.6, u), 42)]);
       }
-      if (e.entryBurnStart) {
+      if (Number.isFinite(e.entryBurnStart)) {
         list.push([e.entryBurnStart - 2.5, (u, c) => around(c, lerp(-0.55, -0.35, u), 1.45, 0.1, 44, -0.25)]);
-        list.push([lerp(e.entryBurnStart, e.entryBurnEnd, 0.6), (u, c) => aboard(c, c.H * (h ? 0.8 : 0.9), { off: 2, down: c.H * 0.6, fov: 72 })]);
+        if (Number.isFinite(e.entryBurnEnd)) {
+          list.push([lerp(e.entryBurnStart, e.entryBurnEnd, 0.6), (u, c) => aboard(c, c.H * (h ? 0.8 : 0.9), { off: 2, down: c.H * 0.6, fov: 72 })]);
+        }
       }
       // Down the length of it with the ground coming up, then from the ground.
       const s = starship ? 1.9 : 1;
       list.push([lb - 7.5, (u, c) => aboard(c, c.H * (h ? 0.8 : 0.9), { off: 2.2, down: c.H * 0.6, fov: 74, tip: c.H * 0.22 })]);
       const pair = (view, alone) => (u, c) => {
         if (!c.mate) return alone(u, c);
-        return view(u, c, c.mate.clone().sub(c.mid).setY(0));
+        const to = c.mate.clone().sub(c.mid).setY(0);
+        if (to.lengthSq() < 1) return alone(u, c);
+        return view(u, c, to);
       };
       const far = (u, c) => ground(c, -260 * s, 5, 330 * s, 0.4, { lo: 5, hi: 40, size: c.H * 1.5 });
       const close = (u, c) => ground(c, lerp(104, 96, u) * s, (f.landing === 'ship' ? 17 : 8) * (starship ? 2.2 : 1), lerp(92, 84, u) * s, 1, {
@@ -190,6 +194,7 @@ export function shotsFor(chapter, f) {
     case 'return': {
       const out = e.deorbitEnd ?? e.reentry - 30;
       const lb = e.shipBurnStart, td = e.shipTouchdown;
+      const transonic = e.shipTransonic ?? lb - 160;
       return [
         [-Infinity, (u, c) => around(c, lerp(1.2, 0.6, u), lerp(1.0, 1.5, u), 0.45, 42)],
         [out + 3, (u, c) => around(c, lerp(-0.6, 0.6, ease(u)), lerp(2.0, 1.5, u), lerp(0.9, 0.35, u), 42)],
@@ -198,8 +203,8 @@ export function shotsFor(chapter, f) {
           const at = c.base.clone().addScaledVector(c.axis, 41);
           return { pos: at.clone().addScaledVector(c.normal, -9).add(V(0, 0, 5.5 * c.side)).addScaledVector(c.axis, 4), look: c.base.clone().addScaledVector(c.axis, 6).add(V(0, 0, 5 * c.side)), up: c.normal.clone().negate(), fov: 62 };
         }],
-        [e.reentry + (e.shipTransonic - e.reentry) * 0.5, (u, c) => around(c, lerp(1.0, 0.2, u), 1.3, lerp(-0.25, 0.15, u), 44)],
-        [e.shipTransonic, (u, c) => around(c, lerp(-0.5, 0.35, u), lerp(1.5, 1.2, u), lerp(0.5, 0.2, u), 42)],
+        [e.reentry + (transonic - e.reentry) * 0.5, (u, c) => around(c, lerp(1.0, 0.2, u), 1.3, lerp(-0.25, 0.15, u), 44)],
+        [transonic, (u, c) => around(c, lerp(-0.5, 0.35, u), lerp(1.5, 1.2, u), lerp(0.5, 0.2, u), 42)],
         [lb - 9, (u, c) => ground(c, -330, 6, 560, 0.42, { lo: 4, hi: 40, size: c.H * 1.5 })],
         [lb + (td - lb) * 0.5, (u, c) => ground(c, lerp(185, 172, u), 20, lerp(150, 138, u), 1, { lo: 36, hi: 36, aim: c.site.clone().lerp(c.mid, 0.92) })],
       ];

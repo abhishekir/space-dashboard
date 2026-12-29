@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
   createEarth, createMoon, createGlowSprite, createSpikeSprite, createLabel, renderOverlay,
-  MODEL_LAYER, setLayer, makeThickLine, updateThickLine, glowIndices, gradientColors, createComposer,
+  MODEL_LAYER, setLayer, makeThickLine, updateThickLine, pinThickLineEnd, glowIndices, gradientColors, createComposer,
   frameObjects, createFlow, earthRotationAngle, OBLIQUITY_J2000,
   sunDirectionEcliptic, attachPicking, attachSmoothZoom, zoomPath, fitLineWidths, disposeObject, compileShaders,
 } from './common.js';
@@ -183,9 +183,15 @@ export class SpaceScene {
     // A missing file is already reported by the sky itself.
     loadMilkyWay().then((map) => { this.reflections.milkyWay = map; }, () => {});
     // A phone may take the GL context back while the tab is in the background.
-    // three re-uploads everything it has a source for, but reflections were
-    // drawn on the GPU and come back empty: Webb returned as a black cut-out.
+    // Preventing default on webglcontextlost is required for restore to fire;
+    // three re-uploads sources, but GPU-baked reflections come back empty.
+    this._lost = false;
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this._lost = true;
+    });
     canvas.addEventListener('webglcontextrestored', () => {
+      this._lost = false;
       this.reflections.reset();
       this._shadowOf = null;
       this._reflection = null;
@@ -538,8 +544,11 @@ export class SpaceScene {
         // Picking a craft cuts the wait short (applyFocus): its model comes next.
         await new Promise((done) => { this._pickedModel = done; idle(done, { timeout: 500 }); });
         if (key !== next()) continue;
-        // Never mid-flight.
-        if (this._fly) { await new Promise((done) => { this._pickedModel = done; setTimeout(done, 100); }); continue; }
+        // Never mid-flight, and never while the rocket stage is in front.
+        if (this._fly || this.canvas.hidden || this.canvas.classList.contains('is-under')) {
+          await new Promise((done) => { this._pickedModel = done; setTimeout(done, 200); });
+          continue;
+        }
       }
       const spec = BODIES[key];
       const model = setLayer(spec.build(), MODEL_LAYER);
@@ -709,9 +718,16 @@ export class SpaceScene {
   /** Move every craft to the clock's moment, and redraw paths when due. */
   update(force = false) {
     // Loop the time-lapse: past the end of the look-ahead, restart from now.
+    // If real time itself has passed the look-ahead end, return to live mode.
     if (this.rate !== 1 && this.simNow() > this._lapseEnd) {
-      this._anchorSim = Date.now();
-      this._anchorReal = Date.now();
+      const realNow = Date.now();
+      if (realNow >= this._lapseEnd - 60000) {
+        this.rate = 1;
+        this.onTimeScale?.(1);
+      } else {
+        this._anchorSim = realNow;
+        this._anchorReal = realNow;
+      }
     }
     const now = this.simNow();
     const lapse = this.rate !== 1;
@@ -804,17 +820,33 @@ export class SpaceScene {
 
       // The followed craft's path is redrawn every frame so the trail stays
       // attached to the model in a close-up; others once a second (a minute at
-      // L2, where a minute is ~60 km) — or every frame in a time-lapse. At L2
-      // even the followed one only needs it once a second: it moves a km or so
-      // in that time, far inside its own model.
-      const due = force || lapse || (m.key === this.focus && !m.l2)
-        || Math.abs(now - m.drawnAt) > (m.l2 && m.key !== this.focus ? 60000 : 1000);
-      if (!due) continue;
+      // L2, where a minute is ~60 km). In a time-lapse Earth orbiters redraw
+      // every frame while L2 full-path resamples throttle to 30 min / 2 h
+      // simulated time — and between resamples, the craft-connected endpoints
+      // are pinned to m.pos in place so there is never a gap at the model.
+      const due = force
+        || (m.l2
+          ? (lapse
+            ? Math.abs(now - m.drawnAt) > (m.key === this.focus ? 1800000 : 2 * 3600000)
+            : Math.abs(now - m.drawnAt) > (m.key === this.focus ? 1000 : 60000))
+          : (lapse || m.key === this.focus || Math.abs(now - m.drawnAt) > 1000));
+      if (!due) {
+        if (m.l2 && m.live) this._attachPath(m);
+        continue;
+      }
       m.drawnAt = now;
       // Off the clock, split the path at the snapshot's own moment instead.
       const { start, end } = m.track;
       this._drawPath(m, m.live ? now : m.heldAt ?? Math.min(Math.max(m.snapshotT || end, start), end));
     }
+  }
+
+  /** Keep an L2 craft's throttled trail, glow, prediction, and drop line attached to `m.pos`. */
+  _attachPath(m) {
+    if (m.trail.visible) pinThickLineEnd(m.trail, 'end', m.pos);
+    if (m.glow.visible) pinThickLineEnd(m.glow, 'end', m.pos);
+    if (m.ahead.visible) pinThickLineEnd(m.ahead, 'start', m.pos);
+    if (m.drop) updateThickLine(m.drop, [m.pos, { x: m.pos.x, y: m.pos.y, z: 0 }]);
   }
 
   /**
@@ -841,10 +873,12 @@ export class SpaceScene {
     let behind;
     let front;
     if (m.l2) {
-      const total = m.track.end - m.track.start;
-      const nB = Math.max(8, Math.round(m.samples * (now - m.track.start) / total));
+      // Fixed sample counts keep updateThickLine in-place (no LineGeometry
+      // allocation/disposal churn as `now` advances through a time-lapse).
+      const nB = Math.round(m.samples * 0.55);
+      const nF = m.samples - nB;
       behind = m.track.span(m.track.start, now, nB);
-      front = m.track.span(now, m.track.end, Math.max(8, m.samples - nB));
+      front = m.track.span(now, m.track.end, nF);
     } else {
       // Held at the end of its ephemeris there is no path ahead to draw, so
       // the whole last lap goes behind.
@@ -921,15 +955,14 @@ export class SpaceScene {
     return this.l2 ? this.l2.pos.clone().multiplyScalar(KM_PER_UNIT) : null;
   }
 
-  /** Speed in km/s at the clock's moment, by central difference on the track. */
+  /** Speed in km/s at the clock's moment, from the Hermite track's analytic derivative. */
   speedKms(key) {
     const m = this.markers[key];
     if (!m?.live && m?.heldAt == null) return null;
-    const a = new THREE.Vector3();
-    const b = new THREE.Vector3();
+    const v = new THREE.Vector3();
     const now = m.heldAt ?? this.simNow();
-    if (!m.track.at(now - 5000, a) || !m.track.at(now + 5000, b)) return null;
-    return a.distanceTo(b) * KM_PER_UNIT / 10;
+    if (!m.track.velocityAt(now, v)) return null;
+    return v.length() * 1000 * KM_PER_UNIT;
   }
 
   /* ---------------------------- camera ---------------------------- */
@@ -1139,6 +1172,10 @@ export class SpaceScene {
     // Only when something changed: this reallocates every render target, and
     // it is called on each tab switch.
     const sizeKey = `${w}x${h}@${this.renderer.getPixelRatio()}`;
+    this._cssW = w;
+    this._cssH = h;
+    const r = el.getBoundingClientRect();
+    this._rect = { left: r.left, top: r.top, width: r.width || w, height: r.height || h };
     if (sizeKey !== this._sizeKey) {
       this._sizeKey = sizeKey;
       this.renderer.setSize(w, h, false);
@@ -1151,12 +1188,15 @@ export class SpaceScene {
     else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
     fitLineWidths(this._lineMaterials, w, h);
-    // The fitted distance depends on aspect. Refit when the size really
-    // changed (not on every mobile URL-bar resize), debounced so a window drag
-    // settles before the camera moves.
-    if (this._fitKey && this._fitKey !== `${w}x${h}`) {
-      clearTimeout(this._refit);
-      this._refit = setTimeout(() => this.applyFocus(this.focus, { keepView: true }), 150);
+    // The fitted distance depends on aspect. Refit when the width changed or
+    // the height moved substantially (ignoring small mobile URL-bar resizes),
+    // debounced so a window drag settles before the camera moves.
+    if (this._fitKey) {
+      const [fw, fh] = this._fitKey.split('x').map(Number);
+      if (fw !== w || Math.abs(fh - h) > 140) {
+        clearTimeout(this._refit);
+        this._refit = setTimeout(() => this.applyFocus(this.focus, { keepView: true }), 150);
+      }
     }
     for (const o of [this.stars, ...(this._flows ?? [])]) {
       o.userData.material.uniforms.uPixelRatio.value = this.renderer.getPixelRatio();
@@ -1173,6 +1213,7 @@ export class SpaceScene {
   /* ---------------------------- frame ---------------------------- */
 
   render(dt) {
+    if (this._lost) return;
     this._t += dt;
     this.update();
 
@@ -1275,13 +1316,16 @@ export class SpaceScene {
 
     if (this.l2) {
       const d = this.camera.position.distanceTo(this.l2.pos);
-      const k = (1 + Math.sin(this._t * 1.6) * 0.04) * d;
+      const k = (REDUCED_MOTION ? 1 : 1 + Math.sin(this._t * 1.6) * 0.04) * d;
       this.l2.ring.scale.setScalar(0.022 * k);
       this.l2.ring.lookAt(this.camera.position);
-      const r = (this._t * 0.35) % 1;
-      this.l2.ripple.scale.setScalar(0.022 * d * (1 + r * 1.8));
-      this.l2.ripple.lookAt(this.camera.position);
-      this.l2.ripple.material.opacity = 0.55 * (1 - r);
+      this.l2.ripple.visible = !REDUCED_MOTION;
+      if (!REDUCED_MOTION) {
+        const r = (this._t * 0.35) % 1;
+        this.l2.ripple.scale.setScalar(0.022 * d * (1 + r * 1.8));
+        this.l2.ripple.lookAt(this.camera.position);
+        this.l2.ripple.material.opacity = 0.55 * (1 - r);
+      }
       this.l2.glow.scale.setScalar(0.06 * d);
       this.l2.clearance = 0.022 * d;
     }
@@ -1380,7 +1424,7 @@ export class SpaceScene {
     const cam = this.camera;
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
     const rightward = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion);
-    const rect = this.canvas.getBoundingClientRect();
+    const rect = this._rect ?? { left: 0, top: 0, width: this._cssW || 1, height: this._cssH || 1 };
     const W = rect.width || 1;
     const p = new THREE.Vector3();
     const items = [];

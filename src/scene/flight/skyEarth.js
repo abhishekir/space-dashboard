@@ -195,15 +195,23 @@ void main() {
   vec3 centre = uUp * (R + uH);
   float tCloud = hitShell(b, CLOUD_H);
   bool under = uH < CLOUD_H;
-  if (!under && ground == false && tCloud > 0.0) { /* grazing the deck above the horizon */ }
+
+  // Screen-space derivatives must be evaluated outside non-uniform branches.
+  vec3 nCloud = normalize(centre + dir * max(tCloud, 0.0));
+  vec3 eCloud = uToEarth * nCloud;
+  vec2 uvCloud = vec2(atan(eCloud.y, eCloud.x) / (2.0 * PI) + 0.5, asin(clamp(eCloud.z, -1.0, 1.0)) / PI + 0.5);
+  vec2 gxCloud = wrapGrad(dFdx(uvCloud)), gyCloud = wrapGrad(dFdy(uvCloud));
+
+  vec3 nGround = normalize(centre + dir * max(tGround, 0.0));
+  vec3 eGround = uToEarth * nGround;
+  vec2 uvGround = vec2(atan(eGround.y, eGround.x) / (2.0 * PI) + 0.5, asin(clamp(eGround.z, -1.0, 1.0)) / PI + 0.5);
+  vec2 gxGround = wrapGrad(dFdx(uvGround)), gyGround = wrapGrad(dFdy(uvGround));
 
   float cloud = 0.0;
   vec3 cloudCol = vec3(0.0);
   if (tCloud > 0.0 && (under ? !ground : true)) {
-    vec3 n = normalize(centre + dir * tCloud);
-    vec3 e = uToEarth * n;
-    vec2 uv = vec2(atan(e.y, e.x) / (2.0 * PI) + 0.5, asin(clamp(e.z, -1.0, 1.0)) / PI + 0.5);
-    vec2 gx = wrapGrad(dFdx(uv)), gy = wrapGrad(dFdy(uv));
+    vec3 n = nCloud;
+    vec2 uv = uvCloud, gx = gxCloud, gy = gyCloud;
     vec2 p = (uCamSite + dir * tCloud).xz;
     float near = uSite * smoothstep(120.0, 35.0, length(p));
     float tone, toneSun;
@@ -223,10 +231,8 @@ void main() {
   }
 
   if (ground) {
-    vec3 n = normalize(centre + dir * tGround);
-    vec3 e = uToEarth * n;
-    vec2 uv = vec2(atan(e.y, e.x) / (2.0 * PI) + 0.5, asin(clamp(e.z, -1.0, 1.0)) / PI + 0.5);
-    vec2 gx = wrapGrad(dFdx(uv)), gy = wrapGrad(dFdy(uv));
+    vec3 n = nGround;
+    vec2 uv = uvGround, gx = gxGround, gy = gyGround;
     vec2 warp;
     float tone = earthDetail(uv, warp);
     vec3 albedo = mix(vec3(0.01, 0.03, 0.08), textureGrad(uDay, uv + warp * 0.35, gx, gy).rgb, uReady);
@@ -315,7 +321,6 @@ void main() {
     float end = ground && !under && cloud > 0.0 ? mix(t1, tCloud, cloud) : t1;
     vec3 glow = scatter(dir, b, t0, end, through);
     if (!under && tCloud > 0.0) { col = mix(col, cloudCol, cloud); open *= 1.0 - cloud; }
-    vec3 behind = through;
     if (!ground) {
       // The Sun itself.
       float c = dot(dir, uSun);

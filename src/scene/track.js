@@ -96,6 +96,31 @@ export class Track {
     return true;
   }
 
+  /** Analytic velocity (units per ms) at `ms`, written into `out`; false outside the window. */
+  velocityAt(ms, out) {
+    const { t, p, m } = this;
+    if (!(ms >= this.start && ms <= this.end) || t.length < 2) return false;
+    let lo = 0, hi = t.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (t[mid] <= ms) lo = mid; else hi = mid;
+    }
+    const h = t[hi] - t[lo];
+    const u = (ms - t[lo]) / h;
+    const u2 = u * u;
+    const dh00 = (6 * u2 - 6 * u) / h;
+    const dh10 = 3 * u2 - 4 * u + 1;
+    const dh01 = (-6 * u2 + 6 * u) / h;
+    const dh11 = 3 * u2 - 2 * u;
+    const a = p[lo], b = p[hi], ma = m[lo], mb = m[hi];
+    out.set(
+      dh00 * a.x + dh10 * ma.x + dh01 * b.x + dh11 * mb.x,
+      dh00 * a.y + dh10 * ma.y + dh01 * b.y + dh11 * mb.y,
+      dh00 * a.z + dh10 * ma.z + dh01 * b.z + dh11 * mb.z,
+    );
+    return true;
+  }
+
   /** `n + 1` points from `from` to `to` ms, clipped to the window. */
   span(from, to, n) {
     const a = Math.max(from, this.start);

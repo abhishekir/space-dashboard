@@ -66,6 +66,7 @@ export function loadDetailNoise(maxAniso = 1) {
   detailNoise.magFilter = THREE.LinearFilter;
   detailNoise.generateMipmaps = true;
   detailNoise.anisotropy = maxAniso;
+  detailNoise.userData.shared = true;
   detailNoise.needsUpdate = true;
   return detailNoise;
 }
@@ -93,6 +94,7 @@ export function loadEarthTextures(maxAniso = 1) {
     // Round the globe without an edge: the clouds' shadows drift past longitude
     // 180°, and clamped there they smeared into streaks as the page stayed open.
     t.wrapS = THREE.RepeatWrapping;
+    t.userData.shared = true;
     // Missing imagery leaves uReady at 0 and the shader on its flat fallback.
     t.userData.loaded.then(done, () => console.warn(`Earth texture failed to load: ${url}`));
     return t;
@@ -827,6 +829,29 @@ export function updateThickLine(line, points, colors = null) {
   }
 }
 
+/**
+ * Move only the craft-connected end ('start' or 'end') of an existing Line2 in
+ * place. Keeps a throttled L2 trail attached to its moving spacecraft on every
+ * frame of a time-lapse without resampling or rebuilding the full buffer.
+ */
+export function pinThickLineEnd(line, which, p) {
+  const geo = line?.geometry;
+  const start = geo?.attributes?.instanceStart;
+  if (!start?.count) return;
+  const a = start.data.array;
+  if (which === 'start') {
+    // Segment 0 is the zero-length cap [pos, pos] from front.unshift(pos);
+    // update both it and segment 1's start so the line never folds backward.
+    a[0] = p.x; a[1] = p.y; a[2] = p.z;
+    a[3] = p.x; a[4] = p.y; a[5] = p.z;
+    if (start.count > 1) { a[6] = p.x; a[7] = p.y; a[8] = p.z; }
+  } else {
+    const o = (start.count - 1) * 6 + 3;
+    a[o] = p.x; a[o + 1] = p.y; a[o + 2] = p.z;
+  }
+  start.data.needsUpdate = true;
+}
+
 const TEXTURE_SLOTS = [
   'map', 'alphaMap', 'roughnessMap', 'metalnessMap', 'normalMap', 'bumpMap',
   'emissiveMap', 'aoMap', 'displacementMap', 'lightMap', 'specularMap',
@@ -834,18 +859,20 @@ const TEXTURE_SLOTS = [
 
 /**
  * Free the GPU side of everything under `root`: geometries, materials and
- * every texture they hold — `map` alone missed roughness and alpha maps.
- * Leaves `envMap` alone (scene.environment, owned by the scene). Safe on
- * shared resources: three re-uploads a disposed texture or geometry if
- * something still draws it.
+ * non-shared textures they hold — `map` alone missed roughness and alpha maps.
+ * Leaves `envMap` (owned by the scene) and `userData.shared` singleton maps
+ * alone, so disposing an old mission never evicts textures still used by the
+ * next mission or the other WebGL context.
  */
 export function disposeObject(root) {
   root.traverse((o) => {
     o.geometry?.dispose();
     const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
     for (const m of mats) {
-      for (const k of TEXTURE_SLOTS) m[k]?.dispose?.();
-      for (const u of Object.values(m.uniforms ?? {})) if (u?.value?.isTexture) u.value.dispose();
+      for (const k of TEXTURE_SLOTS) if (m[k] && !m[k].userData?.shared) m[k].dispose?.();
+      for (const u of Object.values(m.uniforms ?? {})) {
+        if (u?.value?.isTexture && !u.value.userData?.shared) u.value.dispose();
+      }
       m.dispose();
     }
   });
@@ -1130,6 +1157,7 @@ export function attachSmoothZoom(canvas, controls, camera, onZoom = null) {
       if (goal === null) return;
       offset.copy(camera.position).sub(controls.target);
       const d = offset.length();
+      if (d < 1e-9) { goal = null; return; }
       const left = Math.log(goal / d);
       // Same feel at any frame rate, and even across the zoom range (log space).
       const next = Math.abs(left) < 1e-3 ? goal : d * Math.exp(left * (1 - Math.exp(-dt * 11)));

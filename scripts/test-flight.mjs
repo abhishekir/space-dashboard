@@ -11,11 +11,13 @@
  */
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import * as THREE from 'three';
 import { missionsFor, readTimeline, recovery } from '../src/flight/missions.js';
 import {
   buildFlight, upperAttitude, boosterAttitude, shipAttitude, EARTH_R, CATCH_H, density, pressureRatio,
 } from '../src/flight/trajectory.js';
 import { chaptersFor, callouts } from '../src/flight/program.js';
+import { shotsFor } from '../src/scene/flight/shots.js';
 
 const path = process.argv[2] ?? fileURLToPath(new URL('../public/data/spacex.json', import.meta.url));
 const data = JSON.parse(await readFile(path, 'utf8'));
@@ -99,6 +101,25 @@ function checkFlight(key, m) {
   }
   if (e.ses3 < e.deploy) check('no figures after a third burn nothing is published about', f.upper(e.deploy).known === false);
   for (const c of callouts(f)) check(`callout "${c.label}" has a time`, Number.isFinite(c.t));
+
+  // Director's-cut camera shots: every start time is valid (never NaN) and
+  // every shot evaluates to finite camera vectors (including degenerate mate).
+  const finiteV = (v) => v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
+  const ctx = (mate) => ({
+    craft: 'booster', base: new THREE.Vector3(), mid: new THREE.Vector3(0, 25, 0), H: 50, R: 4.5, side: 1,
+    axis: new THREE.Vector3(0, 1, 0), normal: new THREE.Vector3(1, 0, 0), site: new THREE.Vector3(0, -100, 0),
+    mount: 5, h: 100, big: key === 'starship', mate, bare: 45,
+  });
+  for (const c of chapters) {
+    const shots = shotsFor(c, f);
+    check(`${c.id}: every shot time is non-NaN`, shots.length > 1 && shots.every(([t]) => typeof t === 'number' && !Number.isNaN(t)));
+    for (const mate of [null, new THREE.Vector3(0, 25, 0), new THREE.Vector3(0, 25, 250)]) {
+      for (const [, fn] of shots) {
+        const view = fn(0.5, ctx(mate));
+        check(`${c.id}: finite shot camera`, finiteV(view.pos) && finiteV(view.look) && Number.isFinite(view.fov));
+      }
+    }
+  }
 }
 
 for (const key of ['falcon9', 'falconheavy', 'starship']) {
@@ -145,6 +166,53 @@ const read = readTimeline([
   { t: 35430, label: 'Landing of the Starship orbital stage' }, { t: 60, label: 'Something new' }]);
 check('the first payload is the one shown', read.deploy === 2021, read.deploy);
 check('the ship lands at the last of its landing events', read.shipTouchdown === 35430, read.shipTouchdown);
+
+// Optional timeline events omitted: shots and chapters must still stay finite.
+console.log('optional events & pad validation');
+{
+  const [starshipRef] = missionsFor('starship', null);
+  const noTransonic = { ...starshipRef.events };
+  delete noTransonic.shipTransonic;
+  delete noTransonic.deorbitEnd;
+  const f = buildFlight('starship', { ...starshipRef, events: noTransonic });
+  for (const c of chaptersFor(f)) {
+    const shots = shotsFor(c, f);
+    check(`starship without transonic/deorbitEnd (${c.id}): non-NaN shots`,
+      shots.length > 1 && shots.every(([t]) => typeof t === 'number' && !Number.isNaN(t)));
+  }
+
+  const [f9Ref] = missionsFor('falcon9', null);
+  const noEntryEnd = { ...f9Ref.events };
+  delete noEntryEnd.entryBurnEnd;
+  const f9Pad = buildFlight('falcon9', { ...f9Ref, events: noEntryEnd });
+  const padLanding = chaptersFor(f9Pad).find((c) => c.id === 'landing');
+  const padShots = padLanding ? shotsFor(padLanding, f9Pad) : [];
+  check('f9 pad landing without entryBurnEnd: non-NaN landing shots',
+    padShots.length > 1 && padShots.every(([t]) => typeof t === 'number' && !Number.isNaN(t)));
+
+  const noBoostbackEnd = { ...noEntryEnd };
+  delete noBoostbackEnd.boostbackEnd;
+  const f9Ship = buildFlight('falcon9', { ...f9Ref, landing: 'ship', events: noBoostbackEnd });
+  const shipLanding = chaptersFor(f9Ship).find((c) => c.id === 'landing');
+  const shipShots = shipLanding ? shotsFor(shipLanding, f9Ship) : [];
+  check('f9 ship landing without entryBurnEnd/boostbackEnd: non-NaN landing shots',
+    shipShots.length > 1 && shipShots.every(([t]) => typeof t === 'number' && !Number.isNaN(t)));
+
+  // A launch with no pad coordinates is rejected rather than producing NaN.
+  const noPad = missionsFor('falcon9', {
+    next: {
+      id: 'bad-pad', name: 'Falcon 9 | No Pad', net: '2026-10-01T00:00:00Z',
+      pad: { name: 'Unknown', latitude: null, longitude: null },
+      timeline: [
+        { t: 70, label: 'Maximum dynamic pressure' }, { t: 145, label: 'Cut-off of the main engine' },
+        { t: 148, label: 'Separation of the second stage from the first' },
+        { t: 520, label: 'First cut-off of the second engine' },
+      ],
+    },
+    previous: [],
+  });
+  check('missing pad coordinates falls back to reference flight', noPad[0]?.id === 'ref-crew-13', noPad[0]?.id);
+}
 
 console.log(failed ? `\nFAILED ${failed} of ${checks}` : `\nPASS ${checks} checks`);
 process.exit(failed ? 1 : 0);

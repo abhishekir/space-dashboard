@@ -146,7 +146,7 @@ export function chaptersFor(f) {
       moments: sorted([
         [firstSep, firstSep + 7, 1],
         e.boostbackStart && f.landing !== 'ship' && [e.boostbackStart, e.boostbackStart + 7, 1.5],
-        e.entryBurnStart && [e.entryBurnStart - 2, e.entryBurnEnd + 1, 2.2],
+        e.entryBurnStart && e.entryBurnEnd && [e.entryBurnStart - 2, e.entryBurnEnd + 1, 2.2],
         [e.landingBurnStart - 7, e.touchdown + 9, 1],
       ]),
       text: `Back to the moment of separation, to follow ${f.heavy ? 'the side boosters' : 'the booster'} down to ${where}.`,
@@ -154,12 +154,14 @@ export function chaptersFor(f) {
   }
 
   if (f.ship) {
+    const transonic = e.shipTransonic ?? e.shipBurnStart - 160;
+    const hasDeorbit = Number.isFinite(e.deorbitStart) && Number.isFinite(e.deorbitEnd);
     chapters.push(new Chapter({
       id: 'return', label: f.mission.shipReturn === 'tower' ? 'Ship catch' : 'Ship return', craft: 'ship', gap: 9,
       moments: sorted([
-        [e.deorbitStart ? e.deorbitStart - 4 : e.reentry - 40, e.deorbitStart ? e.deorbitEnd + 3 : e.reentry - 30, 2],
+        [hasDeorbit ? e.deorbitStart - 4 : e.reentry - 40, hasDeorbit ? e.deorbitEnd + 3 : e.reentry - 30, 2],
         [e.reentry + 60, e.reentry + 180, 14],
-        [e.reentry + (e.shipTransonic - e.reentry) * 0.55, e.reentry + (e.shipTransonic - e.reentry) * 0.55 + 120, 16],
+        [e.reentry + (transonic - e.reentry) * 0.55, e.reentry + (transonic - e.reentry) * 0.55 + 120, 16],
         [e.shipBurnStart - 9, e.shipTouchdown + 9, 1],
       ]),
       text: 'Hours later: out of orbit, through the air belly-first behind its heat shield, and upright to land.',

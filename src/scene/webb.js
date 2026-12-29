@@ -84,7 +84,7 @@ function segmented(material) {
         onMirror = step(0.7, normalize(vSegN).z) * step(vSeg.z, 2.2);
         vec2 h = abs(seg.xy);
         toJoint = (0.5 - max(h.y, h.x * 0.8660254 + h.y * 0.5)) * ${PRIMARY.pitch.toFixed(2)};
-        float px = fwidth(toJoint);
+        float px = max(fwidth(toJoint), 1e-5);
         diffuseColor.rgb *= 1.0 - onMirror * 0.93 * (1.0 - smoothstep(0.016, 0.016 + 1.5 * px, toJoint)) * clamp(0.03 / px, 0.35, 1.0);
         diffuseColor.rgb *= 1.0 + onMirror * 0.22 * (fract(sin(dot(seg.zw, vec2(12.9898, 78.233))) * 43758.5453) - 0.5);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -144,6 +144,7 @@ export function loadWebb() {
     draco.dispose(); // its worker has nothing left to do
 
     const crinkle = crinkleNormalMap();
+    crinkle.userData.shared = true;
     const cells = craftFinishes().cellsBlack;
     const cold = new Set();
     const finishes = new Map();

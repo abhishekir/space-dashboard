@@ -14,6 +14,8 @@
     "test:news": "node scripts/test-news.mjs",
     "test:flight": "node scripts/test-flight.mjs",
     "test:published": "node scripts/test-published.mjs",
+    "test:spacex": "node scripts/test-spacex.mjs",
+    "test:orbit": "node scripts/test-orbit.mjs",
     "check:tle": "node scripts/check-tle-frame.mjs",
     "summarize": "node scripts/summarize-data.mjs",
     "fetch:telescopes": "node scripts/fetch-telescopes.mjs",

@@ -51,6 +51,7 @@ function sampled(orbit, { step, arcH, ahead, totalH }) {
 
 /** The previous interpolator: uniform Catmull-Rom, end points repeated. */
 class CatmullRom extends Track {
+  velocityAt() { return false; }
   at(ms, out) {
     const { t, p } = this;
     if (!(ms >= this.start && ms <= this.end) || t.length < 2) return false;
@@ -65,21 +66,29 @@ class CatmullRom extends Track {
   }
 }
 
-/** Worst position error (km) and speed error (%) over [from, to], speed as speedKms() takes it. */
+/** Worst position error (km) and analytic speed error (%) over [from, to]. */
 function worst(track, orbit, from, to) {
   let pos = 0;
   let spd = 0;
   const q = { x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; } };
-  const a = { ...q }, b = { ...q };
+  const v = { ...q };
   for (let ms = from; ms <= to; ms += 15000) {
     if (!track.at(ms, q)) continue;
     const truth = orbit(ms);
     pos = Math.max(pos, Math.hypot(q.x - truth.x, q.y - truth.y, q.z - truth.z));
-    if (track.at(ms - 5000, a) && track.at(ms + 5000, b)) {
-      const v = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) / 10;
-      const ta = orbit(ms - 5000), tb = orbit(ms + 5000);
-      const vt = Math.hypot(tb.x - ta.x, tb.y - ta.y, tb.z - ta.z) / 10;
-      spd = Math.max(spd, (Math.abs(v - vt) / vt) * 100);
+    if (track.velocityAt(ms, v)) {
+      const gotV = Math.hypot(v.x, v.y, v.z) * 1000;
+      const ta = orbit(ms - 1000), tb = orbit(ms + 1000);
+      const vt = Math.hypot(tb.x - ta.x, tb.y - ta.y, tb.z - ta.z) / 2;
+      spd = Math.max(spd, (Math.abs(gotV - vt) / vt) * 100);
+    } else if (track.at(ms - 5000, v)) {
+      const a = { ...q }, b = { ...q };
+      if (track.at(ms - 5000, a) && track.at(ms + 5000, b)) {
+        const gotV = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) / 10;
+        const ta = orbit(ms - 5000), tb = orbit(ms + 5000);
+        const vt = Math.hypot(tb.x - ta.x, tb.y - ta.y, tb.z - ta.z) / 10;
+        spd = Math.max(spd, (Math.abs(gotV - vt) / vt) * 100);
+      }
     }
   }
   return { pos, spd };
@@ -101,6 +110,7 @@ const fmt = (r) => `${r.pos.toFixed(1)} km, ${r.spd.toFixed(2)}% speed`;
   cases.push(['Hubble interior (3 min)', worst(tr, orbit, ...inner), 1, 0.1]);
   cases.push(['Hubble 3/5-minute join', worst(tr, orbit, ...seam), 2, 0.2, worst(old, orbit, ...seam)]);
   cases.push(['Hubble, time-lapse end', worst(tr, orbit, ...tail), 2, 0.2, worst(old, orbit, tail[0], tr.end)]);
+  cases.push(['Hubble exact endpoints (analytic velocity)', worst(tr, orbit, tr.start, tr.start + 60000), 1, 0.15]);
 }
 
 // Chandra: ~16,000 x 133,000 km radius — a sharper perigee than the real one —

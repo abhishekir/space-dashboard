@@ -42,4 +42,4 @@ jobs:
             exit 1
           fi
       - name: Start the refresh
-        run: gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main
+        run: gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main -f refresh=true

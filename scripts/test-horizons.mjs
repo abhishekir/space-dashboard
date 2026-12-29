@@ -197,6 +197,7 @@ for (const [label, endsIn, expect] of [
   const bad = [];
   if (err) bad.push(`threw: ${err.message}`);
   if (got && Boolean(got.stale) !== (expect === 'stale')) bad.push(`stale: ${got.stale}`);
+  if (got && expect !== 'daily' && !got.coverage?.notAfter) bad.push(`coverage.notAfter dropped: ${JSON.stringify(got.coverage)}`);
   // Minute resolution, five minutes inside the TDB limit — or ending at now.
   const at = expect === 'stale' ? end.getTime() - 300000 : NOW.getTime();
   const want = expect === 'daily'

@@ -137,7 +137,10 @@ async function rawQuery(params, { attempts = 3 } = {}) {
   for (let i = 0; i < attempts; i++) {
     let res;
     try {
-      res = await fetch(url, { headers: { Accept: 'text/plain' } });
+      res = await fetch(url, {
+        headers: { Accept: 'text/plain' },
+        signal: AbortSignal.timeout(30_000),
+      });
     } catch (err) {
       // DNS failure, reset connection, TLS error: no response at all.
       lastDetail = err.message;
@@ -330,7 +333,13 @@ export async function currentPosition(command, now = new Date()) {
       start: new Date(stop.getTime() - 5 * 60000), stop, step: '5m', precise: true,
     });
     return {
-      ...points.at(-1), coverage: { ...err.coverage, ...coverage }, clamped: true, ...(stale ? { stale } : {}),
+      ...points.at(-1),
+      coverage: {
+        notBefore: coverage.notBefore ?? err.coverage.notBefore ?? null,
+        notAfter: coverage.notAfter ?? err.coverage.notAfter ?? null,
+      },
+      clamped: true,
+      ...(stale ? { stale } : {}),
     };
   }
 }

@@ -162,11 +162,15 @@ export function slotSatellites({ y, radius }, { count = 26, every = 6 } = {}) {
     return s;
   });
   g.userData.every = every;
+  const period = count * every;
   /** `tau`: seconds since the first one started out. Leeward is −Z. */
   g.userData.release = (tau) => {
     for (const s of sats) {
-      const x = tau - s.userData.start;
-      s.visible = x > -every && x < every * (count - 1);
+      let x = tau - s.userData.start;
+      // Recycle only the farthest satellite back into the bay once a full
+      // batch has left, so the deployed train never pops as a group.
+      if (tau >= period) x = ((x % period) + period) % period;
+      s.visible = x > -every && x < period - every;
       if (!s.visible) continue;
       // Pushed out along the rails at 1.6 m/s, and free from then on.
       const out = 1.6 * Math.max(0, x);
