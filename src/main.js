@@ -684,7 +684,8 @@ function renderRocket(key, rocket, news) {
   }
   const grid = el('div', 'stat-grid');
   for (const b of boosters) {
-    const label = key === 'starship' ? 'Super Heavy' : (b.type === 'Core' ? 'Core' : 'Side booster');
+    // The feed can leave the type out. Only on Falcon Heavy does that leave a doubt.
+    const label = key === 'starship' ? 'Super Heavy' : key !== 'falconheavy' || b.type === 'Core' ? 'Core' : b.type ? 'Side booster' : 'Booster';
     const flight = b.flightNumber != null ? `Flight ${b.flightNumber}` : 'Flight count not listed';
     const reuse = b.flightNumber > 1 ? ' · reflown' : b.flightNumber === 1 ? ' · first flight' : '';
     const turn = b.turnaroundDays != null && b.flightNumber > 1 ? ` · ${b.turnaroundDays} days since its last flight` : '';
@@ -803,12 +804,14 @@ function launchNote(key) {
   if (!m) return 'The launch feed gives no event times for a flight of this rocket, so there is nothing to fly.';
   const starship = key === 'starship';
   const known = F.heading.known;
+  const { deploy } = F.flight.events;
   return `${m.name}, flown on the event times Launch Library publishes for it: normally the plan, not what was measured. `
     + 'Height and speed in between are computed from published thrust, estimated empty weights and the air\'s drag, over an Earth '
     + 'that does not turn beneath the climb; there is no public telemetry to compare them with. '
     + `The first orbit is taken as ${starship ? 165 : 200} km up. `
     + (known ? '' : `The feed does not give the orbit's tilt, so the direction of flight (${F.heading.deg === 90 ? 'east' : 'south'}) is illustrative. `)
-    + (m.shipReturn === 'sea' ? 'Nor does it say where Ship came down, so that sea is only scenery. ' : '')
+    + (deploy && !F.flight.upper(deploy).known ? 'The feed does not fix how high the payload is let go, so no figures are shown there and how far off Earth looks is a guess. ' : '')
+    + (m.shipReturn === 'sea' ? 'The feed does not say where Ship came down, so that sea is only scenery. ' : '')
     + 'The Sun, the stars and the Earth below are where they were at that time'
     + `${m.upcoming ? ' (or will be)' : ''}. Pads, landing sites and the nearby coast are simplified, ground finer than the `
     + 'imagery is generated, '
@@ -955,17 +958,22 @@ function showRocket(key) {
   if (!shipScene || !dataIn) return;
   shipScene.setVehicle(key, spacex?.rockets?.[key] ?? null, { accent: ROCKETS[key].accent });
   syncLaunch();
-  $(key, 'view-note').textContent = viewNote(key, viewMode);
+}
+
+/** Say what is real in the view on screen. Only once it is there: the note names the flight it finds loaded. */
+function syncNote() {
+  if (isRocket(activeTab)) $(activeTab, 'view-note').textContent = viewNote(activeTab, viewMode);
 }
 
 /** The launch controls belong to the Launch view of a rocket tab, in that rocket's colour. */
 function syncLaunch() {
   const on = isRocket(activeTab) && viewMode === 'flight' && shipScene?.vehicleKey === activeTab;
   document.body.classList.toggle('is-launch', isRocket(activeTab) && viewMode === 'flight');
-  if (!on) { launch?.close(); return; }
-  const root = document.getElementById('fl-root');
-  root.style.setProperty('--accent', ROCKETS[activeTab].accent);
-  launch.open();
+  if (on) {
+    document.getElementById('fl-root').style.setProperty('--accent', ROCKETS[activeTab].accent);
+    launch.open();
+  } else launch?.close();
+  syncNote();
 }
 
 /* ---------------------------- Time-lapse ---------------------------- */
@@ -1125,7 +1133,7 @@ async function boot() {
   space = new SpaceScene(canvasSpace);
   shipScene = new RocketScene(canvasShip);
   shipScene.setMode(viewMode);
-  launch = createLaunchControls({ ship: shipScene, canvas: canvasShip, still: reducedMotion });
+  launch = createLaunchControls({ ship: shipScene, canvas: canvasShip, still: reducedMotion, onMission: syncNote });
   // Click a telescope to open its tab; clicking the one already selected
   // flies back to it (after zooming out, say).
   space.onPick = (key) => {
@@ -1275,7 +1283,6 @@ document.getElementById('panels').addEventListener('click', (e) => {
   if (window.innerWidth <= 900) {
     window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
   }
-  for (const key of ROCKET_KEYS) $(key, 'view-note').textContent = viewNote(key, viewMode);
 });
 
 // Deep link support: /#roman opens that tab. The hash was only read once at
@@ -1288,8 +1295,5 @@ if (TABS.includes(initial) && initial !== 'jwst') {
   queueMicrotask(() => selectTab(initial));
 }
 window.addEventListener('hashchange', () => selectTab(tabFromHash()));
-document.getElementById('fl-mission').addEventListener('change', () => {
-  $(activeTab, 'view-note').textContent = viewNote(activeTab, viewMode);
-});
 
 boot();

@@ -40,8 +40,11 @@ const el = (tag, cls, text) => {
   return n;
 };
 
-/** `ship`: the RocketScene. `canvas`: what to drag on. `still`: the viewer prefers less motion. */
-export function createLaunchControls({ ship, canvas, still }) {
+/**
+ * `ship`: the RocketScene. `canvas`: what to drag on. `still`: the viewer prefers
+ * less motion. `onMission`: called once a mission picked from the list has loaded.
+ */
+export function createLaunchControls({ ship, canvas, still, onMission = () => {} }) {
   const q = (id) => document.getElementById(`fl-${id}`);
   const root = q('root');
   const ui = Object.fromEntries(['clock', 'rate', 'height', 'heightUnit', 'speed', 'who', 'call', 'text', 'track', 'chapters', 'play', 'playLabel',
@@ -112,6 +115,7 @@ export function createLaunchControls({ ship, canvas, still }) {
   ui.mission.addEventListener('change', () => {
     ship.loadMission(ui.mission.selectedIndex);
     begin();
+    onMission();
   });
 
   ui.sound.addEventListener('click', () => {
@@ -129,14 +133,21 @@ export function createLaunchControls({ ship, canvas, still }) {
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && document.body.classList.contains('is-fullview')) setFull(false);
   });
+  // The narrow layout has no full view, nor the button to leave it by: turning a
+  // tablet on its side and back would strand the panel out of sight.
+  window.matchMedia('(max-width: 900px)').addEventListener('change', (e) => { if (e.matches) setFull(false); });
 
   /* ------------------------------ Chapters ------------------------------ */
 
-  const jump = (i, s = 0) => {
+  /** Go there, playing or not as before. The button's label depends on where that is. */
+  const seek = (i, s) => {
     flight().seek(i, s);
-    if (!state.playing && !still) setPlaying(true);
-    else setPlaying(state.playing);
+    setPlaying(state.playing);
     refresh(true);
+  };
+  const jump = (i) => {
+    if (!still) state.playing = true;
+    seek(i, 0);
   };
 
   function buildChapters() {
@@ -152,7 +163,12 @@ export function createLaunchControls({ ship, canvas, still }) {
       return b;
     }));
     ui.track.setAttribute('aria-valuemax', String(Math.round(total())));
+    fitStrip();
   }
+  // Too narrow for its chapters, the strip scrolls, and dragging a finger along
+  // it has to mean that and not winding the flight.
+  const fitStrip = () => ui.track.classList.toggle('is-scrolling', ui.chapters.scrollWidth > ui.chapters.clientWidth + 1);
+  window.addEventListener('resize', fitStrip);
   const total = () => ship.flight.chapters.reduce((a, c) => a + c.length, 0);
   const before = (i) => ship.flight.chapters.slice(0, i).reduce((a, c) => a + c.length, 0);
 
@@ -167,30 +183,43 @@ export function createLaunchControls({ ship, canvas, still }) {
     refresh(true);
   };
   ui.track.addEventListener('pointerdown', (e) => {
-    if (!flight() || e.button) return;
+    const F = flight();
+    if (!F || e.button) return;
     state.dragged = false;
-    const from = e.clientX;
-    const was = state.playing;
+    const from = { x: e.clientX, y: e.clientY, chapter: F.chapter, s: F.s, playing: state.playing };
     const onBar = e.target.closest('.fl-bar');
+    const scrolls = e.pointerType !== 'mouse' && ui.track.classList.contains('is-scrolling');
     const move = (m) => {
-      if (!state.dragged && Math.abs(m.clientX - from) < 5) return;
-      if (!state.dragged) { state.dragged = true; state.scrub = true; ui.track.classList.add('is-scrubbing'); }
+      if (m.pointerId !== e.pointerId) return;
+      if (!state.dragged && Math.hypot(m.clientX - from.x, scrolls ? m.clientY - from.y : 0) < 5) return;
+      state.dragged = true;
+      if (scrolls) return;
+      if (!state.scrub) { state.scrub = true; ui.track.classList.add('is-scrubbing'); }
       scrubTo(m.clientX);
     };
-    const up = () => {
+    const end = (u) => {
+      if (u.pointerId !== e.pointerId) return;
       window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
       ui.track.classList.remove('is-scrubbing');
+      const scrubbed = state.scrub;
       state.scrub = false;
+      if (u.type === 'pointercancel') {
+        // The browser has taken the gesture for itself, so it was never ours.
+        // No click follows, either, so nothing is left to ignore.
+        state.dragged = false;
+        if (scrubbed) { state.playing = from.playing; seek(from.chapter, from.s); }
+        return;
+      }
       // The click that follows a drag must not also jump to a chapter's start.
-      if (onBar && !state.dragged) { scrubTo(from); state.dragged = true; }
-      setPlaying(was && !atEnd());
+      if (onBar && !state.dragged) { scrubTo(from.x); state.dragged = true; }
+      setPlaying(from.playing && !atEnd());
       setTimeout(() => { state.dragged = false; }, 0);
     };
     window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
   });
   ui.track.addEventListener('keydown', (e) => {
     if (e.target !== ui.track) return;
@@ -198,15 +227,14 @@ export function createLaunchControls({ ship, canvas, still }) {
     const F = flight();
     if (!F || (!by && e.key !== 'Home' && e.key !== 'End')) return;
     e.preventDefault();
-    if (e.key === 'Home') F.seek(0, 0);
-    else if (e.key === 'End') F.seek(F.chapters.length - 1, 1e9);
+    if (e.key === 'Home') seek(0, 0);
+    else if (e.key === 'End') seek(F.chapters.length - 1, 1e9);
     else {
       let s = before(F.chapter) + F.s + by, i = 0;
       s = Math.max(0, Math.min(total(), s));
       while (i < F.chapters.length - 1 && s > F.chapters[i].length) { s -= F.chapters[i].length; i++; }
-      F.seek(i, s);
+      seek(i, s);
     }
-    refresh(true);
   });
 
   /** The same second of the flight, from the other stage. */
@@ -218,8 +246,7 @@ export function createLaunchControls({ ship, canvas, still }) {
     const ids = o.id === 'booster' ? ['landing'] : ['separation', 'orbit'];
     const i = F.chapters.findIndex((c) => ids.includes(c.id) && t >= c.t0 - 0.5 && t <= c.t1);
     if (i < 0) return;
-    F.seek(i, F.chapters[i].show(t));
-    refresh(true);
+    seek(i, F.chapters[i].show(t));
   };
   ui.follow.addEventListener('click', follow);
   ui.other.addEventListener('click', follow);

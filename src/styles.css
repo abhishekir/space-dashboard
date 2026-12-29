@@ -290,7 +290,10 @@ a:hover { text-decoration: underline; }
 }
 
 /* Bars to watch, press or drag along; under each, its chapter. */
-.fl-track { border-radius: 8px; touch-action: none; }
+.fl-track { border-radius: 8px; }
+/* Both: a scroll container starts its own rules for panning. */
+.fl-track, .fl-chapters { touch-action: none; }
+.fl-track.is-scrolling, .is-scrolling .fl-chapters { touch-action: pan-x pan-y; }
 .fl-chapters { display: flex; gap: 5px; }
 .fl-chapter {
   appearance: none;
@@ -1043,7 +1046,6 @@ body.is-launch.is-fullview #vignette { background: linear-gradient(0deg, rgba(3,
   .fl-tag { margin-top: 4px; padding-top: 4px; font-size: 10.5px; }
   .fl-chapters { overflow-x: auto; scrollbar-width: none; }
   .fl-chapters::-webkit-scrollbar { display: none; }
-  .fl-track { touch-action: pan-x; }
   .fl-chapter { flex: 1 0 auto; min-width: 86px; font-size: 11.5px; }
   .fl-row { gap: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .fl-row::-webkit-scrollbar { display: none; }

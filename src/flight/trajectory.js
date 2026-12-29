@@ -426,6 +426,10 @@ function departure(abbrev, r) {
  * The upper stage from cutoff on. Circular until a second burn; then either on
  * its way out, or in an orbit the feed does not give the height of, in which case
  * `known` goes false and the page shows no figure for it.
+ *
+ * A third burn is not flown, as nothing published says what it does to the orbit:
+ * no figures from there on. When it comes before the payload is let go, the second
+ * burn did not reach the orbit the feed names either, so none after that one.
  */
 function onOrbit(mission, last, seco1, firstH) {
   const e = mission.events;
@@ -446,15 +450,17 @@ function onOrbit(mission, last, seco1, firstH) {
     fly(s, e.seco2, Math.max(e.deploy ?? 0, e.seco2) + 900, dt, () => [0, 0], away);
   }
   const hold = stated ?? firstH;
+  const third = e.ses3 ?? Infinity;
+  const arrived = third > (e.deploy ?? -Infinity);
   return (t) => {
-    if (away && t >= e.ses2) return { s: away.at(t), known: out.known };
+    if (away && t >= e.ses2) return { s: away.at(t), known: out.known && arrived && t < third };
     // The burn ends a few metres from the round number; ease out of the difference.
     const settle = Math.exp(-(t - seco1) / 40);
     const h = lerp(firstH, hold, smoothstep(seco1, e.ses2 ?? seco1 + 2000, t)) + (last[0] - firstH) * settle;
     const v = circular(h);
     return {
       s: [h, phi0 + (v / (EARTH_R + h)) * (t - seco1), last[2] * settle, lerp(v, last[3], settle)],
-      known: stated != null || !e.ses2 || t < e.ses2,
+      known: t < third && (stated != null || !e.ses2 || t < e.ses2),
     };
   };
 }

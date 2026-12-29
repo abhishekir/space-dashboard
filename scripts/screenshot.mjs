@@ -227,6 +227,47 @@ async function main() {
     }
   }
 
+  // The controls round the launch. The note must be about the flight on screen,
+  // however it got there: written too early, it described the one before.
+  const noteNames = async (what) => {
+    await page.waitForTimeout(600);
+    // Nothing to fly is allowed; the pass over every chapter has checked the note says so.
+    if (await page.locator('#fl-mission option').count() === 0) return;
+    const { note, flying } = await page.evaluate(() => ({
+      note: document.querySelector('.panel.is-active [id$="view-note"]').textContent,
+      flying: document.getElementById('fl-mission').selectedOptions[0].textContent.replace(/^Next: /, '').replace(/ · [^·]*$/, ''),
+    }));
+    if (!note.startsWith(flying)) failures.push(`${what}: flying ${flying}, but the note says "${note.slice(0, 40)}…"`);
+  };
+  await page.click('#tab-falcon9');
+  await page.click('.panel.is-active .seg[data-mode="flight"]');
+  await noteNames('falcon9');
+  if (await page.locator('#fl-mission option').count() > 1) {
+    await page.selectOption('#fl-mission', { index: 1 });
+    await noteNames('falcon9, second mission');
+  }
+  await page.click('.panel.is-active .seg[data-mode="vehicle"]');
+  await page.click('#tab-falconheavy');
+  await page.click('.panel.is-active .seg[data-mode="flight"]');
+  await noteNames('falconheavy, by way of the Vehicle view');
+  await page.focus('#fl-track');
+  await page.keyboard.press('End');
+  const atEnd = await page.textContent('#fl-playLabel');
+  await page.keyboard.press('Home');
+  const atStart = await page.textContent('#fl-playLabel');
+  if (atEnd !== 'Play again' || atStart !== 'Play') failures.push(`play button says "${atEnd}" at the end and "${atStart}" at the start`);
+  // Full view has no way out in the narrow layout, so it must not survive into it.
+  await page.click('#fl-full');
+  await page.setViewportSize({ width: 820, height: 1100 });
+  await page.waitForTimeout(1000);
+  if (!await page.isVisible('.panel.is-active .panel-inner')) {
+    failures.push('full view: the panel stays hidden once the window is narrow');
+    await page.keyboard.press('Escape'); // or nothing after this can be clicked
+  }
+  await page.setViewportSize({ width: 1600, height: 950 });
+  await page.waitForTimeout(1000);
+  console.log('  ✓ launch controls');
+
   // The rocket scene has two more 3D modes worth capturing. Every rocket panel
   // has the same toggle, so scope the click to the visible one.
   for (const id of ['falcon9', 'starship']) {
@@ -263,6 +304,23 @@ async function main() {
     );
     if (overflow > 2) failures.push(`${id}: horizontal overflow at 414px: ${overflow}px`);
   }
+
+  // Swiping the chapter strip scrolls it, and must not wind the flight as well.
+  const strip = await page.locator('#fl-track').boundingBox();
+  const clock = () => page.textContent('#fl-clock');
+  const before = await clock();
+  const touch = await page.context().newCDPSession(page);
+  await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  const finger = (type, x) => touch.send('Input.dispatchTouchEvent', {
+    type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: strip.y + 4 }],
+  });
+  await finger('touchStart', 340);
+  for (let x = 330; x >= 220; x -= 10) await finger('touchMove', x);
+  await finger('touchEnd');
+  await page.waitForTimeout(1500);
+  const after = await clock();
+  if (after !== before) failures.push(`swiping the chapters moved the flight from ${before} to ${after}`);
+  if (!await page.evaluate(() => document.getElementById('fl-chapters').scrollLeft > 0)) failures.push('the chapters do not scroll under a finger');
 
   for (const a of missingAssets) failures.push(a);
 

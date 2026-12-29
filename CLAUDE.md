@@ -205,7 +205,14 @@ Do not undo these without a deliberate reason. Each exists because the alternati
 - **Falcon Heavy's side boosters don't always land together**: Roman's went to zones 8.6 km apart. The
   paired shots run only where the two zones are neighbours (`mate`).
 - **Roman flies folded** (`createRoman({ folded: true })`): the deployed model is wider than the fairing.
-- The sound is synthesised (`engineSound.js`) and off until asked for; a browser refuses it otherwise.
+- The sound is synthesised (`engineSound.js`) and off until asked for; a browser refuses it otherwise. It is
+  suspended while the tab is hidden: drawing stops there, and with it everything that would turn it down.
+- **A third burn (`ses3`) makes the figures unknown** unless the payload has already gone: GOES-U and
+  ViaSat-3 F3 burn a third time before letting go, and the feed doesn't say what orbit that left.
+- **The view note is written after the mission has loaded** (`syncNote`): a new pick shows only once the
+  screen has dipped, and until then `shipScene` still holds the flight before.
+- **On a touch screen the chapter strip either scrolls or scrubs**, never both (`fitStrip`,
+  `touch-action`). A scroll container turns panning back on for its children, so both elements need it.
 
 **Launch Library 2**
 - **LL2 silently ignores filters it doesn't support** — `rocket__configuration__id__in=…` among

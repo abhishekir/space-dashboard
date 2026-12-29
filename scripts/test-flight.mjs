@@ -97,6 +97,7 @@ function checkFlight(key, m) {
     const mid = c.time(c.length / 2).t;
     within(`${c.id}: scrubber finds T+${mid.toFixed(0)} again`, Math.abs(c.time(c.show(mid)).t - mid), 0, 0.5);
   }
+  if (e.ses3 < e.deploy) check('no figures after a third burn nothing is published about', f.upper(e.deploy).known === false);
   for (const c of callouts(f)) check(`callout "${c.label}" has a time`, Number.isFinite(c.t));
 }
 
@@ -108,6 +109,21 @@ for (const key of ['falcon9', 'falconheavy', 'starship']) {
   const [ref] = missionsFor(key, null);
   check(`${key}: a built-in flight`, Boolean(ref));
   checkFlight(key, ref);
+}
+
+// The feed may hold no three-burn flight on the day this runs, so Roman's is given one.
+console.log('a third burn');
+{
+  const [roman] = missionsFor('falconheavy', null);
+  const known = (burn, t) => buildFlight('falconheavy', { ...roman, events: { ...roman.events, ...burn } }).upper(t).known;
+  const { seco2, deploy } = roman.events;
+  check('two burns: figures as the payload goes', known({}, deploy) === true);
+  const early = { ses3: seco2 + 100, seco3: seco2 + 130 };
+  check('third burn before the payload goes: no figures then', known(early, deploy) === false);
+  check('… nor between the burns, short of the orbit the feed names', known(early, seco2 + 50) === false);
+  const late = { ses3: deploy + 500, seco3: deploy + 520 };
+  check('third burn to dispose of the stage: figures until it', known(late, deploy) === true);
+  check('… and none after', known(late, deploy + 510) === false);
 }
 
 console.log('air and reading the feed');

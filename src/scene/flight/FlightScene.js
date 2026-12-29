@@ -573,7 +573,7 @@ export class FlightScene {
     v.pose({
       legs, fins, steer,
       core: { fins: 0, legs: 0 },
-      nose: chapter === 'deploy' || chapter === 'orbit' ? smoothstep(e.deploy + 20, e.deploy + 60, t) : 0,
+      nose: chapter === 'deploy' || chapter === 'orbit' ? smoothstep((e.deploy ?? Infinity) + 20, (e.deploy ?? Infinity) + 60, t) : 0,
       flapsAft: home ? lerp(0.35, 0.55, inAir) + work + (flip ? lerp(0, 0.5, flip) : 0) : 0.0,
       flapsFore: home ? lerp(0.35, 0.6, inAir) - work + lerp(0, -0.5, flip) : 0.0,
       boosterHeat: burn.booster.heat, upperHeat: burn.upper.heat, sideHeat: burn.sides.heat,
@@ -655,7 +655,7 @@ export class FlightScene {
       } else if (f.booster) booster = back();
     }
 
-    const u = [[f.ignition, e.seco1], [e.ses2, e.seco2]];
+    const u = [[f.ignition, e.seco1], [e.ses2, e.seco2], [e.ses3, e.seco3]];
     const homeward = home ? [[e.deorbitStart, e.deorbitEnd], [e.shipBurnStart, e.shipTouchdown]] : u;
     const upper = {
       on: Math.max(...homeward.map(([a, b]) => span(a, b, 0.5, 0.35))),

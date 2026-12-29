@@ -35,6 +35,13 @@ export function createEngineSound() {
     source.start();
   }
 
+  // The volume follows the flight, which stops while the tab is hidden: left
+  // alone, the engines would run on at their last level behind another tab.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) ctx?.suspend();
+    else if (on) ctx.resume();
+  });
+
   return {
     toggle() {
       on = !on;
