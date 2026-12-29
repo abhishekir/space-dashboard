@@ -305,8 +305,14 @@ async function main() {
     if (overflow > 2) failures.push(`${id}: horizontal overflow at 414px: ${overflow}px`);
   }
 
-  // Swiping the chapter strip scrolls it, and must not wind the flight as well.
+  // A finger drawn along the chapters scrolls them where they are too wide for the
+  // screen, and must not wind the flight as well. Where they fit, which a flight
+  // with few chapters does, there is nothing to scroll and it winds the flight.
   const strip = await page.locator('#fl-track').boundingBox();
+  const wide = await page.evaluate(() => {
+    const c = document.getElementById('fl-chapters');
+    return c.scrollWidth > c.clientWidth + 1;
+  });
   const clock = () => page.textContent('#fl-clock');
   const before = await clock();
   const touch = await page.context().newCDPSession(page);
@@ -319,8 +325,11 @@ async function main() {
   await finger('touchEnd');
   await page.waitForTimeout(1500);
   const after = await clock();
-  if (after !== before) failures.push(`swiping the chapters moved the flight from ${before} to ${after}`);
-  if (!await page.evaluate(() => document.getElementById('fl-chapters').scrollLeft > 0)) failures.push('the chapters do not scroll under a finger');
+  if (wide) {
+    if (after !== before) failures.push(`swiping the chapters moved the flight from ${before} to ${after}`);
+    if (!await page.evaluate(() => document.getElementById('fl-chapters').scrollLeft > 0)) failures.push('the chapters do not scroll under a finger');
+  } else if (after === before) failures.push('the chapters fit, but dragging along them does not move the flight');
+  console.log(`  chapters at 414px: ${wide ? 'too wide, so they scroll' : 'they fit'}`);
 
   for (const a of missingAssets) failures.push(a);
 
