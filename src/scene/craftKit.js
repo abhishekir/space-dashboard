@@ -119,8 +119,9 @@ function crumpleNormalMap(size = 512, metres = 1.9) {
   return normalsFrom(h, size, metres, size / 6);
 }
 
-const taut = once(() => crinkleNormalMap(512, 1.4));
-const loose = once(() => crumpleNormalMap());
+const shared = (t) => { t.userData.shared = true; return t; };
+const taut = once(() => shared(crinkleNormalMap(512, 1.4)));
+const loose = once(() => shared(crumpleNormalMap()));
 
 /** A canvas map covering `w` × `h` metres, repeated. */
 function drawn(w, h, pxPerMetre, draw) {
@@ -172,7 +173,7 @@ function cellMap({ cell = [0.16, 0.08], hue = 222, sat = 58, light = 17, gap = '
 }
 
 /** Silvered-Teflon squares taped edge to edge, each a slightly different grey. */
-const tileMap = once(() => drawn(3.2, 3.2, 160, (g, w, h) => {
+const tileMap = once(() => shared(drawn(3.2, 3.2, 160, (g, w, h) => {
   const rnd = sequence(19);
   const n = 8, s = w / n;
   for (let j = 0; j < n; j++) {
@@ -184,10 +185,10 @@ const tileMap = once(() => drawn(3.2, 3.2, 160, (g, w, h) => {
   }
   g.fillStyle = 'rgba(46,50,62,0.6)';
   for (let i = 0; i < n; i++) { g.fillRect(i * s - 0.006, 0, 0.012, h); g.fillRect(0, i * s - 0.006, w, 0.012); }
-}));
+})));
 
 /** Panels bolted to a frame: seams, fasteners and the odd access hatch. */
-const plateMap = once(() => drawn(2.4, 2.4, 200, (g, w, h) => {
+const plateMap = once(() => shared(drawn(2.4, 2.4, 200, (g, w, h) => {
   const rnd = sequence(11);
   g.fillStyle = '#e6e8ec';
   g.fillRect(0, 0, w, h);
@@ -210,7 +211,7 @@ const plateMap = once(() => drawn(2.4, 2.4, 200, (g, w, h) => {
   }
   g.fillStyle = 'rgba(52,58,72,0.7)';
   for (let i = 0; i < 4; i++) { g.fillRect(i * s - 0.004, 0, 0.008, h); g.fillRect(0, i * s - 0.004, w, 0.008); }
-}));
+})));
 
 /* ------------------------------------------------------------------ *
  * Finishes

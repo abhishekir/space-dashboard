@@ -42,6 +42,7 @@ function noiseTexture() {
   noise.format = THREE.RedFormat;
   noise.minFilter = noise.magFilter = THREE.LinearFilter;
   noise.wrapS = noise.wrapT = noise.wrapR = THREE.RepeatWrapping;
+  noise.userData.shared = true;
   noise.needsUpdate = true;
   return noise;
 }
@@ -205,7 +206,7 @@ export function createPlume({ radius, length, fuel = 'kerosene', power = 1, diam
     material.uniformsNeedUpdate = true;
     cam.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(inverse.copy(mesh.matrixWorld).invert());
     const inside = Math.abs(cam.x) < uniforms.uWide.value + 1 && Math.abs(cam.z) < uniforms.uWide.value + 1
-      && cam.y < 1 && cam.y > -uniforms.uLen.value - 1;
+      && cam.y < 0.05 && cam.y > -uniforms.uLen.value - 1;
     const side = inside ? THREE.BackSide : THREE.FrontSide;
     if (material.side !== side) { material.side = side; material.depthTest = !inside; }
   };

@@ -47,7 +47,10 @@ export async function fetchElements(catnr, { attempts = 3 } = {}) {
   let last = '';
   for (let i = 0; i < attempts; i++) {
     try {
-      const res = await fetch(url, { headers: { Accept: 'application/json' } });
+      const res = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(20_000),
+      });
       const text = await res.text();
       let rows = null;
       try { rows = JSON.parse(text); } catch { /* not JSON: judged below */ }

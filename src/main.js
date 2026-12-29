@@ -61,18 +61,43 @@ function utc(iso) {
   }) + ' UTC';
 }
 
-function el(tag, className, html) {
+function el(tag, className, text) {
   const n = document.createElement(tag);
   if (className) n.className = className;
-  if (html != null) n.innerHTML = html;
+  if (text != null) n.textContent = text;
   return n;
+}
+
+/** Allow only http/https URLs for external links from upstream APIs. */
+function safeHref(url) {
+  if (!url) return null;
+  try {
+    const u = new URL(url, location.href);
+    return (u.protocol === 'https:' || u.protocol === 'http:') ? u.href : null;
+  } catch {
+    return null;
+  }
 }
 
 function statTile({ label, value, unit, sub, wide }) {
   const s = el('div', `stat${wide ? ' is-wide' : ''}`);
   s.append(el('div', 'stat-label', label));
-  s.append(el('div', 'stat-value', `${value}${unit ? `<span class="unit">${unit}</span>` : ''}`));
-  if (sub) s.append(el('div', 'stat-sub', sub));
+  const val = el('div', 'stat-value', String(value ?? ''));
+  if (unit) val.append(el('span', 'unit', unit));
+  s.append(val);
+  if (Array.isArray(sub)) {
+    const lines = sub.filter(Boolean);
+    if (lines.length) {
+      const subEl = el('div', 'stat-sub');
+      lines.forEach((line, i) => {
+        if (i > 0) subEl.append(document.createElement('br'));
+        subEl.append(document.createTextNode(line));
+      });
+      s.append(subEl);
+    }
+  } else if (sub) {
+    s.append(el('div', 'stat-sub', sub));
+  }
   return s;
 }
 
@@ -82,7 +107,7 @@ function kvRows(container, rows) {
     if (v == null || v === '') continue;
     const row = el('div', 'row');
     row.append(el('dt', null, k));
-    row.append(el('dd', null, v));
+    row.append(el('dd', null, String(v)));
     container.append(row);
   }
 }
@@ -94,15 +119,20 @@ function renderFeed(container, items, emptyMessage) {
     return;
   }
   for (const a of items.slice(0, 6)) {
-    const link = el('a', 'feed-item');
-    link.href = a.url;
-    link.target = '_blank';
-    link.rel = 'noopener';
-    link.append(el('div', 'feed-title', a.title));
+    const href = safeHref(a.url);
+    const link = el(href ? 'a' : 'div', 'feed-item');
+    if (href) {
+      link.href = href;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+    }
+    link.append(el('div', 'feed-title', a.title ?? ''));
     const meta = el('div', 'feed-meta');
     meta.append(el('span', null, a.newsSite ?? ''));
     meta.append(el('span', 'dot', '·'));
-    meta.append(el('span', null, relativeTime(a.publishedAt)));
+    const when = el('span', null, relativeTime(a.publishedAt));
+    if (a.publishedAt) when.dataset.publishedAt = a.publishedAt;
+    meta.append(when);
     link.append(meta);
     container.append(link);
   }
@@ -128,7 +158,8 @@ const NEAR_EARTH_NOTE = 'Earth is NASA imagery, not today\'s weather; detail fin
 
 /** Write a stat tile's value and sub line in place. */
 function setTile(tile, value, unit, sub) {
-  tile.querySelector('.stat-value').innerHTML = `${value}${unit ? `<span class="unit">${unit}</span>` : ''}`;
+  const val = tile.querySelector('.stat-value');
+  val.replaceChildren(String(value ?? ''), ...(unit ? [el('span', 'unit', unit)] : []));
   // statTile() omits the sub line when it starts empty.
   (tile.querySelector('.stat-sub') ?? tile.appendChild(el('div', 'stat-sub'))).textContent = sub;
 }
@@ -146,7 +177,9 @@ function tickL2Tiles() {
   for (const [key, t] of Object.entries(l2Tiles)) {
     // The snapshot's own figures, kept from before the first live write.
     t.saved ??= [t.earth, t.offset, t.toGo, t.light].filter(Boolean).map((e) => [
-      e, e.querySelector('.stat-value').innerHTML, e.querySelector('.stat-sub')?.textContent ?? null,
+      e,
+      [...e.querySelector('.stat-value').childNodes].map((n) => n.cloneNode(true)),
+      e.querySelector('.stat-sub')?.textContent ?? null,
     ]);
     const p = space?.positionKm(key);
     if (!p) {
@@ -155,8 +188,8 @@ function tickL2Tiles() {
       // go back to the snapshot's figures rather than freeze on the last
       // live reading, still labelled "now".
       if (t.onClock) {
-        for (const [e, value, sub] of t.saved) {
-          e.querySelector('.stat-value').innerHTML = value;
+        for (const [e, nodes, sub] of t.saved) {
+          e.querySelector('.stat-value').replaceChildren(...nodes.map((n) => n.cloneNode(true)));
           const subEl = e.querySelector('.stat-sub');
           if (sub === null) subEl?.remove();
           else if (subEl) subEl.textContent = sub;
@@ -251,7 +284,9 @@ function renderRoman(tele, news) {
     cruise.append(track);
     const meta = el('div', 'cruise-meta');
     meta.append(el('span', null, 'Launch'));
-    meta.append(el('span', null, `<strong>${pct}%</strong> of the way to L2`));
+    const mid = el('span');
+    mid.append(el('strong', null, `${pct}%`), ' of the way to L2');
+    meta.append(mid);
     meta.append(el('span', null, 'L2 insertion'));
     cruise.append(meta);
     requestAnimationFrame(() => { fill.style.width = `${pct}%`; });
@@ -556,6 +591,7 @@ function tickOrbiters() {
       : `From Earth's centre, ${when} · ${nf(r / 384400 * 100, 0)}% of the Moon's distance`);
     const s = space.speedKms(key);
     if (s != null) set(t.speed, nf(s, 2), 'km/s', `${nf(s * 3600, 0)} km/h, relative to Earth's centre`);
+    else set(t.speed, '—', '', 'Speed unavailable at the edge of the ephemeris');
   }
 }
 
@@ -691,7 +727,7 @@ function renderRocket(key, rocket, news) {
     const turn = b.turnaroundDays != null && b.flightNumber > 1 ? ` · ${b.turnaroundDays} days since its last flight` : '';
     grid.append(statTile({
       label, value: b.serial ?? 'Not yet assigned', unit: '',
-      sub: b.serial ? `${flight}${reuse}${turn}<br>${landingText(b)}` : landingText(b),
+      sub: b.serial ? [`${flight}${reuse}${turn}`, landingText(b)] : landingText(b),
     }));
   }
   if (next?.spacecraft) {
@@ -699,7 +735,10 @@ function renderRocket(key, rocket, news) {
     const crew = sc.crew ? ` · ${sc.crew} crew` : '';
     grid.append(statTile({
       label: 'Spacecraft', value: sc.name ?? sc.config ?? '—', unit: '',
-      sub: `${sc.config ?? ''}${sc.serial ? ` · ${sc.serial}` : ''}${crew}${sc.destination ? `<br>To the ${sc.destination}` : ''}`,
+      sub: [
+        `${sc.config ?? ''}${sc.serial ? ` · ${sc.serial}` : ''}${crew}`,
+        sc.destination ? `To the ${sc.destination}` : '',
+      ],
     }));
   }
   if (grid.children.length) hw.append(grid);
@@ -799,7 +838,8 @@ function viewNote(key, mode) {
 
 /** What in the launch is real, what is worked out, and what is only drawn. */
 function launchNote(key) {
-  const F = shipScene?.vehicleKey === key ? shipScene.flight : null;
+  if (!shipScene || shipScene.vehicleKey !== key) return '';
+  const F = shipScene.flight;
   const m = F?.flight?.mission;
   if (!m) return 'The launch feed gives no event times for a flight of this rocket, so there is nothing to fly.';
   const starship = key === 'starship';
@@ -907,6 +947,12 @@ function showStage(canvas) {
   const other = canvas === canvasSpace ? canvasShip : canvasSpace;
   if (!canvas.hidden && !canvas.classList.contains('is-under')) return;
   clearTimeout(stageTimer);
+  if (other === canvasShip) {
+    clearTimeout(dipTimer);
+    dipSwaps = [];
+    canvasShip.classList.remove('is-dipped');
+  }
+  for (const c of [canvas, other]) c.getAnimations?.().forEach((a) => a.cancel());
   canvas.hidden = false;
   canvas.classList.remove('is-under');
   other.classList.add('is-under'); // keeps its last frame while it is covered
@@ -934,6 +980,8 @@ function dipRocket(swap) {
     run();
     return;
   }
+  // Cancel any in-flight WAAPI fade so CSS opacity on .is-dipped takes effect.
+  canvasShip.getAnimations?.().forEach((a) => a.cancel());
   canvasShip.classList.add('is-dipped');
   dipTimer = setTimeout(() => {
     run();
@@ -944,8 +992,11 @@ function dipRocket(swap) {
 /** Tell the telescope scene what the page covers, so name tags keep clear. */
 function syncCovered() {
   if (!space) return;
-  const rects = [document.getElementById('topbar'), ...tl.root.querySelectorAll('.tl-row, .tl-clock')]
-    .map((n) => n.getBoundingClientRect()).filter((r) => r.width);
+  const rects = [
+    document.getElementById('topbar'),
+    document.getElementById('legal'),
+    ...tl.root.querySelectorAll('.tl-row, .tl-clock'),
+  ].filter(Boolean).map((n) => n.getBoundingClientRect()).filter((r) => r.width);
   const panel = document.querySelector('.panel.is-active .panel-inner')?.getBoundingClientRect();
   // On a phone the panel scrolls below the canvas rather than beside it.
   if (panel && window.innerWidth > 900) rects.push({ left: -1e4, right: panel.right, top: -1e4, bottom: 1e4 });
@@ -1044,10 +1095,17 @@ function tickTimeLapse(force = false) {
   // Year dropped: the loop is at most ~16 days long, and the full form overflows a phone.
   const end = utc(new Date(space._lapseEnd).toISOString()).replace(/ \d{4},/, ',');
   // Phrases are nowrap spans, so a narrow screen breaks between them, not inside one.
-  const ph = (t) => `<span>${t}</span>`;
-  tl.clock.innerHTML = `${ph(`<strong>${utc(new Date(sim).toISOString())}</strong>`)} `
-    + `${ph(`· ${durationText(sim - Date.now())} ahead · ${nf(tl.rate)}×`)}<br>`
-    + `${ph('Predicted positions ·')} ${ph(`loops back to now at ${end}`)}`;
+  const s1 = el('span');
+  s1.append(el('strong', null, utc(new Date(sim).toISOString())));
+  tl.clock.replaceChildren(
+    s1,
+    ' ',
+    el('span', null, `· ${durationText(sim - Date.now())} ahead · ${nf(tl.rate)}×`),
+    document.createElement('br'),
+    el('span', null, 'Predicted positions ·'),
+    ' ',
+    el('span', null, `loops back to now at ${end}`),
+  );
 }
 
 tl.toggle.addEventListener('click', () => setTimeLapse(!tl.on));
@@ -1083,32 +1141,38 @@ tl.all.addEventListener('click', () => {
   syncCovered();
 });
 
-/** `push` adds a history entry so Back returns to the previous tab. */
-function selectTab(tab, { push = false } = {}) {
-  if (!TABS.includes(tab) || tab === activeTab) return;
-  activeTab = tab;
-
+/** Sync tab buttons, panels, and roving tabindex for `tab`. */
+function applyTabUI(tab) {
   for (const btn of document.querySelectorAll('.tab')) {
     const on = btn.dataset.tab === tab;
     btn.classList.toggle('is-active', on);
     btn.setAttribute('aria-selected', String(on));
+    btn.tabIndex = on ? 0 : -1;
   }
-  // On a phone the tab row scrolls; keep the selected tab in view.
-  document.getElementById(`tab-${tab}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   for (const p of document.querySelectorAll('.panel')) {
     const on = p.id === `panel-${tab}`;
     p.classList.toggle('is-active', on);
     p.hidden = !on;
   }
+}
+
+/** `push` adds a history entry so Back returns to the previous tab. */
+function selectTab(tab, { push = false } = {}) {
+  if (!TABS.includes(tab) || tab === activeTab) return;
+  activeTab = tab;
+  applyTabUI(tab);
+  // On a phone the tab row scrolls; keep the selected tab in view.
+  document.getElementById(`tab-${tab}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   // On a phone the whole page scrolls, so the next tab opened part-way down
   // its cards with its 3D view out of sight.
   if (window.innerWidth <= 900) window.scrollTo(0, 0);
 
   const rocket = isRocket(tab);
   if (rocket) {
+    // Toggle is-launch BEFORE resizing so mobile --stage-h matches the new view.
+    document.body.classList.toggle('is-launch', viewMode === 'flight');
     shipScene?.resize();
     // A telescope may have been picked by the time the dip is dark.
-    document.body.classList.toggle('is-launch', viewMode === 'flight');
     dipRocket(() => { if (isRocket(activeTab)) showRocket(activeTab); });
   } else {
     syncLaunch();
@@ -1129,49 +1193,85 @@ function selectTab(tab, { push = false } = {}) {
 }
 
 async function boot() {
-  // Scenes first so the canvas is never blank while data loads.
-  space = new SpaceScene(canvasSpace);
-  shipScene = new RocketScene(canvasShip);
-  shipScene.setMode(viewMode);
-  launch = createLaunchControls({ ship: shipScene, canvas: canvasShip, still: reducedMotion, onMission: syncNote });
-  // Click a telescope to open its tab; clicking the one already selected
-  // flies back to it (after zooming out, say).
-  space.onPick = (key) => {
-    if (key === activeTab) space.applyFocus(key);
-    else selectTab(key, { push: true });
-    syncAllButton();
-  };
+  const initial = tabFromHash();
+  if (TABS.includes(initial)) {
+    activeTab = initial;
+    applyTabUI(initial);
+  } else {
+    applyTabUI(activeTab);
+  }
+  for (const s of document.querySelectorAll('.seg')) {
+    s.setAttribute('aria-pressed', String(s.dataset.mode === viewMode));
+  }
+  if (isRocket(activeTab)) {
+    document.body.classList.toggle('is-launch', viewMode === 'flight');
+    canvasSpace.hidden = true;
+    canvasSpace.classList.add('is-under');
+    // Keep rocket canvas dipped until dataIn loads the right vehicle,
+    // avoiding a brief flash of the default Starship model on /#falcon9.
+    canvasShip.hidden = false;
+    canvasShip.classList.remove('is-under');
+    canvasShip.classList.add('is-dipped');
+  }
+
+  // Scenes first so the canvas is never blank while data loads — but a WebGL
+  // failure must never block the telemetry cards, countdowns, and news panels.
+  try {
+    space = new SpaceScene(canvasSpace);
+    shipScene = new RocketScene(canvasShip);
+    shipScene.setMode(viewMode);
+    launch = createLaunchControls({ ship: shipScene, canvas: canvasShip, still: reducedMotion, onMission: syncNote });
+    // Click a telescope to open its tab; clicking the one already selected
+    // flies back to it (after zooming out, say).
+    space.onPick = (key) => {
+      if (key === activeTab) space.applyFocus(key);
+      else selectTab(key, { push: true });
+      syncAllButton();
+    };
+    space.onTimeScale = (rate) => {
+      if (rate === 1 && tl.on) setTimeLapse(false);
+    };
+  } catch (err) {
+    console.warn('WebGL 3D view unavailable:', err?.message ?? err);
+    space = null;
+    shipScene = null;
+    launch = null;
+    canvasSpace.hidden = true;
+    canvasShip.hidden = true;
+  }
   showTimeLapseFor(activeTab);
   // Dev-only handle for inspecting camera and scene state from the console.
   if (import.meta.env.DEV) window.__deepField = { space, shipScene, launch };
 
-  let last = performance.now();
-  // Not until the page has settled: loading is slow for reasons other than pixels.
-  const settledAt = last + 6000;
-  const governor = createResolutionGovernor(Math.min(window.devicePixelRatio, 2), (ratio) => {
-    space.setPixelRatio(ratio);
-    shipScene.setPixelRatio(ratio);
-  });
-  const loop = (now) => {
-    const dt = Math.min(0.05, (now - last) / 1000);
-    if (now > settledAt) governor(now - last);
-    last = now;
-    if (isRocket(activeTab)) {
-      launch.frame(dt);
-      shipScene.render(dt);
-    } else {
-      space.render(dt);
-      tickTimeLapse();
-      // Hours pass per second in a time-lapse; the 1 s tile refresh is too slow.
-      if (space.rate !== 1 && now - (tl.tilesAt ?? 0) > 250) {
-        tl.tilesAt = now;
-        tickOrbiters();
-        tickL2Tiles();
+  if (space || shipScene) {
+    let last = performance.now();
+    // Not until the page has settled: loading is slow for reasons other than pixels.
+    const settledAt = last + 6000;
+    const governor = createResolutionGovernor(Math.min(window.devicePixelRatio, 2), (ratio) => {
+      space?.setPixelRatio(ratio);
+      shipScene?.setPixelRatio(ratio);
+    });
+    const loop = (now) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      if (now > settledAt) governor(now - last);
+      last = now;
+      if (isRocket(activeTab)) {
+        launch?.frame(dt);
+        shipScene?.render(dt);
+      } else if (space) {
+        space.render(dt);
+        tickTimeLapse();
+        // Hours pass per second in a time-lapse; the 1 s tile refresh is too slow.
+        if (space.rate !== 1 && now - (tl.tilesAt ?? 0) > 250) {
+          tl.tilesAt = now;
+          tickOrbiters();
+          tickL2Tiles();
+        }
       }
-    }
+      requestAnimationFrame(loop);
+    };
     requestAnimationFrame(loop);
-  };
-  requestAnimationFrame(loop);
+  }
 
   const [tele, sx, news] = await Promise.all([
     loadJSON('data/telescopes.json', null),
@@ -1181,7 +1281,7 @@ async function boot() {
   spacex = sx;
   dataIn = true;
 
-  if (tele) {
+  if (tele && space) {
     space.focus = isSpace(activeTab) ? activeTab : 'jwst';
     space.setData(tele);
   }
@@ -1194,7 +1294,7 @@ async function boot() {
   tickL2Tiles();
   setInterval(() => { tickOrbiters(); tickL2Tiles(); }, 1000);
   // Snapshots with no future left (an old seed) can't play forward: say so up front.
-  const w = space.lapseWindow();
+  const w = space?.lapseWindow();
   if (!w || w.end - w.start < 2 * 3600000) {
     tl.toggle.disabled = true;
     tl.toggle.title = NO_FUTURE;
@@ -1207,18 +1307,25 @@ async function boot() {
     $(key, 'view-note').textContent = viewNote(key, viewMode);
     return startCountdown(key, rocket?.next?.net ?? null, rocket?.next?.status?.name);
   });
-  if (isRocket(activeTab)) showRocket(activeTab);
+  if (isRocket(activeTab)) {
+    showRocket(activeTab);
+    requestAnimationFrame(() => canvasShip.classList.remove('is-dipped'));
+  }
   syncCovered();
   // Once the opening flight is over, get the rocket scene ready to show.
   const idle = window.requestIdleCallback ?? ((fn) => setTimeout(fn, 60));
-  if (!isRocket(activeTab)) {
+  if (shipScene && !isRocket(activeTab)) {
     setTimeout(() => {
       if (isRocket(activeTab)) return;
       const first = ROCKET_KEYS[0];
-      shipScene.prewarm(() => new Promise((done) => { idle(done); }), () => {
-        // Someone may have opened a rocket tab in the meantime: leave theirs alone.
-        if (!isRocket(activeTab)) shipScene.setVehicle(first, spacex?.rockets?.[first] ?? null, { accent: ROCKETS[first].accent, later: true });
-      })
+      shipScene.prewarm(
+        () => new Promise((done) => { idle(done); }),
+        () => {
+          // Someone may have opened a rocket tab in the meantime: leave theirs alone.
+          if (!isRocket(activeTab)) shipScene.setVehicle(first, spacex?.rockets?.[first] ?? null, { accent: ROCKETS[first].accent, later: true });
+        },
+        () => isRocket(activeTab),
+      )
         .catch((err) => console.warn(`Rocket view not prepared ahead: ${err.message}`));
     }, reducedMotion ? 500 : 4500);
   }
@@ -1231,16 +1338,23 @@ async function boot() {
   const stamp = stamps.sort((a, b) => Date.parse(a) - Date.parse(b))[0];
   const fresh = document.getElementById('freshness');
   const text = document.getElementById('freshness-text');
-  if (stamp) {
-    const seeded = tele?.seeded || spacex?.seeded;
-    text.textContent = seeded ? `seed data · ${relativeTime(stamp)}` : `updated ${relativeTime(stamp)}`;
-    fresh.classList.toggle('is-stale', Boolean(seeded) || (Date.now() - Date.parse(stamp)) > 3 * 3600_000);
-    fresh.title = [tele && `Telescope data from ${utc(tele.generatedAt)}`, spacex && `launch data from ${utc(spacex.generatedAt)}`]
-      .filter(Boolean).join(', ');
-  } else {
-    text.textContent = 'data unavailable';
-    fresh.classList.add('is-stale');
-  }
+  const updateRelativeTimes = () => {
+    if (stamp) {
+      const seeded = tele?.seeded || spacex?.seeded;
+      text.textContent = seeded ? `seed data · ${relativeTime(stamp)}` : `updated ${relativeTime(stamp)}`;
+      fresh.classList.toggle('is-stale', Boolean(seeded) || (Date.now() - Date.parse(stamp)) > 3 * 3600_000);
+      fresh.title = [tele && `Telescope data from ${utc(tele.generatedAt)}`, spacex && `launch data from ${utc(spacex.generatedAt)}`]
+        .filter(Boolean).join(', ');
+    } else {
+      text.textContent = 'data unavailable';
+      fresh.classList.add('is-stale');
+    }
+    for (const node of document.querySelectorAll('[data-published-at]')) {
+      node.textContent = relativeTime(node.dataset.publishedAt);
+    }
+  };
+  updateRelativeTimes();
+  setInterval(updateRelativeTimes, 60_000);
 }
 
 /* ---------------------------- Events ---------------------------- */
@@ -1260,12 +1374,16 @@ document.getElementById('tabs').addEventListener('click', (e) => {
   if (btn) selectTab(btn.dataset.tab, { push: true });
 });
 
-// Arrow-key navigation between tabs, per the ARIA tabs pattern.
+// Arrow/Home/End keyboard navigation between tabs, per the ARIA tabs pattern.
 document.getElementById('tabs').addEventListener('keydown', (e) => {
-  if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+  if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return;
+  e.preventDefault();
   const tabs = [...document.querySelectorAll('.tab')];
   const i = tabs.findIndex((t) => t.dataset.tab === activeTab);
-  const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+  const target = e.key === 'Home' ? 0
+    : e.key === 'End' ? tabs.length - 1
+    : (i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length;
+  const next = tabs[target];
   next.focus();
   selectTab(next.dataset.tab, { push: true });
 });
@@ -1276,8 +1394,17 @@ document.getElementById('panels').addEventListener('click', (e) => {
   const btn = e.target.closest('.seg');
   if (!btn) return;
   viewMode = btn.dataset.mode;
-  for (const s of document.querySelectorAll('.seg')) s.classList.toggle('is-active', s.dataset.mode === viewMode);
-  dipRocket(() => { shipScene?.setMode(viewMode); syncLaunch(); });
+  for (const s of document.querySelectorAll('.seg')) {
+    const on = s.dataset.mode === viewMode;
+    s.classList.toggle('is-active', on);
+    s.setAttribute('aria-pressed', String(on));
+  }
+  dipRocket(() => {
+    // Update is-launch before setMode so mobile resize sees the new --stage-h.
+    document.body.classList.toggle('is-launch', isRocket(activeTab) && viewMode === 'flight');
+    shipScene?.setMode(viewMode);
+    syncLaunch();
+  });
   // On a phone the cards scroll up over the 3D view, so the change just asked
   // for happened behind them. Bring the view back.
   if (window.innerWidth <= 900) {
@@ -1285,15 +1412,9 @@ document.getElementById('panels').addEventListener('click', (e) => {
   }
 });
 
-// Deep link support: /#roman opens that tab. The hash was only read once at
-// load, so Back/Forward and a hand-edited URL changed the address bar but not
-// the page. hashchange covers both (pushState itself does not fire it).
+// Deep link support: /#roman opens that tab. hashchange covers Back/Forward
+// and a hand-edited URL (pushState itself does not fire it).
 const tabFromHash = () => location.hash.replace('#', '') || 'jwst';
-const initial = tabFromHash();
-if (TABS.includes(initial) && initial !== 'jwst') {
-  // selectTab runs after boot sets up the scenes
-  queueMicrotask(() => selectTab(initial));
-}
 window.addEventListener('hashchange', () => selectTab(tabFromHash()));
 
 boot();

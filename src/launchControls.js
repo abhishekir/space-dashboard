@@ -80,6 +80,7 @@ export function createLaunchControls({ ship, canvas, still, onMission = () => {}
   const HINT = 'Drag to look around, scroll to zoom';
   const setCamera = (id) => {
     if (ship.flight) ship.flight.cameraMode = id;
+    zoomLeft = 0;
     mark(ui.cameras, id);
     ui.hint.textContent = HINT;
   };
@@ -128,6 +129,7 @@ export function createLaunchControls({ ship, canvas, still, onMission = () => {}
     ui.full.setAttribute('aria-pressed', String(on));
     ship.panelShift = on ? 0 : 0.15;
     ship.resize();
+    measureBox();
   };
   ui.full.addEventListener('click', () => setFull(!document.body.classList.contains('is-fullview')));
   window.addEventListener('keydown', (e) => {
@@ -253,10 +255,14 @@ export function createLaunchControls({ ship, canvas, still, onMission = () => {}
 
   /* ------------------------ Looking round by hand ------------------------ */
 
+  let zoomLeft = 0; // log of the zoom still to be eased through
   const touches = new Map();
   let pinch = 0;
+  const clearPointers = () => { touches.clear(); pinch = 0; zoomLeft = 0; };
+  window.addEventListener('blur', clearPointers);
   canvas.addEventListener('pointerdown', (e) => {
     if (!flight()) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false });
     pinch = 0;
     canvas.setPointerCapture?.(e.pointerId);
@@ -274,21 +280,20 @@ export function createLaunchControls({ ship, canvas, still, onMission = () => {}
     else {
       const [a, b] = [...touches.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (pinch) F.zoomBy(pinch / d);
+      if (pinch > 1 && d > 1) F.zoomBy(pinch / d);
       pinch = d;
     }
   });
   const lift = (e) => { touches.delete(e.pointerId); pinch = 0; };
   canvas.addEventListener('pointerup', lift);
   canvas.addEventListener('pointercancel', lift);
-  let zoomLeft = 0; // log of the zoom still to be eased through
   canvas.addEventListener('wheel', (e) => {
     const F = flight();
     if (!F) return;
     e.preventDefault();
     takeCamera(F);
     const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1) * (e.ctrlKey ? 8 : 1);
-    zoomLeft += dy * 0.0011;
+    zoomLeft = Math.max(-2.5, Math.min(2.5, zoomLeft + dy * 0.0011));
   }, { passive: false });
 
   /* ------------------------------ Each frame ------------------------------ */
@@ -361,15 +366,29 @@ export function createLaunchControls({ ship, canvas, still, onMission = () => {}
     if (o) put(ui.follow, 'follow', `Follow the ${o.id === 'booster' ? (F.flight.heavy ? 'side booster' : 'booster') : falcon ? 'second stage' : 'ship'} instead`);
   }
 
+  // Cached canvas box so placeOther never triggers a synchronous layout each frame.
+  let boxW = 0, boxH = 0, panelRight = 0;
+  const measureBox = () => {
+    const r = canvas.getBoundingClientRect();
+    boxW = r.width;
+    boxH = r.height;
+    const panel = document.querySelector('.panel.is-active .panel-inner');
+    panelRight = panel && window.innerWidth > 900 && !document.body.classList.contains('is-fullview')
+      ? panel.getBoundingClientRect().right : 0;
+  };
+  window.addEventListener('resize', measureBox);
+  if (typeof ResizeObserver === 'function') new ResizeObserver(measureBox).observe(canvas);
+
   /** A ring round the other stage while it is too far away to make out. */
   const at = { x: 0, y: 0 };
   function placeOther(F) {
     const o = F.other();
     const p = o && o.at.length() > 400 && F.project(o.at, at);
-    const box = canvas.getBoundingClientRect();
-    ui.other.hidden = !p;
-    if (!p) return;
-    ui.other.style.transform = `translate(${(p.x * box.width).toFixed(1)}px, ${(p.y * box.height).toFixed(1)}px)`;
+    if (!p || !boxW || !boxH) { ui.other.hidden = true; return; }
+    const x = p.x * boxW;
+    if (panelRight && x < panelRight + 12) { ui.other.hidden = true; return; }
+    ui.other.hidden = false;
+    ui.other.style.transform = `translate(${x.toFixed(1)}px, ${(p.y * boxH).toFixed(1)}px)`;
     put(ui.other.lastElementChild, 'otherName', o.id === 'booster' ? (F.flight.heavy ? 'Side booster' : 'Booster') : F.key === 'starship' ? 'Ship' : 'Second stage');
   }
 
@@ -388,6 +407,8 @@ export function createLaunchControls({ ship, canvas, still, onMission = () => {}
     buildChapters();
     F.seek(0, 0);
     setCamera('cinematic');
+    clearPointers();
+    measureBox();
     setPlaying(!still);
     for (const k of Object.keys(shown)) delete shown[k];
     refresh(true);
@@ -404,6 +425,7 @@ export function createLaunchControls({ ship, canvas, still, onMission = () => {}
     close() {
       state.on = false;
       root.hidden = true;
+      clearPointers();
       sound.set(0);
       if (document.body.classList.contains('is-fullview')) setFull(false);
     },
@@ -414,7 +436,9 @@ export function createLaunchControls({ ship, canvas, still, onMission = () => {}
       if (Math.abs(zoomLeft) > 1e-4) {
         const k = zoomLeft * (1 - Math.exp(-dt * 11));
         zoomLeft -= k;
+        const beforeDist = F.free.dist;
         F.zoomBy(Math.exp(k));
+        if (Math.abs(F.free.dist - beforeDist) < 1e-6) zoomLeft = 0;
       }
       if (state.playing && !state.scrub) advance(dt);
       refresh();

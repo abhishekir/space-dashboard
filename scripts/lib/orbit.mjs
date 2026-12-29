@@ -82,15 +82,18 @@ export function orbitFigures(points, at) {
 
 /** Catmull-Rom position at time `t` (ms) inside a sampled series, or null outside it. */
 export function positionAt(points, t) {
+  if (!points || points.length < 2) return null;
   const times = points.map((p) => Date.parse(p.t));
   if (t < times[0] || t > times.at(-1)) return null;
   let i = 0;
   while (i < times.length - 2 && times[i + 1] < t) i++;
+  const span = times[i + 1] - times[i];
+  if (!span) return { t: new Date(t).toISOString(), x: points[i].x, y: points[i].y, z: points[i].z };
   const p0 = points[Math.max(0, i - 1)];
   const p1 = points[i];
   const p2 = points[i + 1];
   const p3 = points[Math.min(points.length - 1, i + 2)];
-  const u = (t - times[i]) / (times[i + 1] - times[i]);
+  const u = (t - times[i]) / span;
   const cr = (a, b, c, d) => 0.5 * ((2 * b) + (-a + c) * u
     + (2 * a - 5 * b + 4 * c - d) * u * u + (-a + 3 * b - 3 * c + d) * u * u * u);
   return {

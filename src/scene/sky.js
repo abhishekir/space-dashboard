@@ -65,6 +65,7 @@ let milkyWayPromise = null;
 export function loadMilkyWay() {
   milkyWayPromise ??= loadMap(MILKY_WAY_URL, { anisotropy: 4 }).userData.loaded.then((t) => {
     t.wrapS = THREE.RepeatWrapping; // the seam at ecliptic longitude 180°
+    t.userData.shared = true;
     return t;
   });
   return milkyWayPromise;

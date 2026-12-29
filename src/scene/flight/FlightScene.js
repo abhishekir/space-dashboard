@@ -277,7 +277,9 @@ export class FlightScene {
     }
     if (f.heavy && places[1]) {
       const a = across(places[0]), b = across(places[1]);
-      this._second = this._addSite(landingZone(), { phi: (b.x - a.x) / EARTH_R, z: b.z - a.z });
+      if (Math.hypot(b.x - a.x, b.z - a.z) >= 1) {
+        this._second = this._addSite(landingZone(), { phi: (b.x - a.x) / EARTH_R, z: b.z - a.z });
+      }
     }
     return first;
   }
@@ -323,7 +325,7 @@ export class FlightScene {
     const f = this.flight, c = this.current.craft;
     if (c === 'booster') return this.t < f.boosterSep ? 'stack' : 'booster';
     if (c === 'ship') return 'ship';
-    return this.t < (f.heavy ? f.events.sep : f.events.sep) ? 'stack' : 'upper';
+    return this.t < f.events.sep ? 'stack' : 'upper';
   }
 
   /** Height, speed and distance of the craft being followed; `known` false where the feed gives no orbit. */
@@ -465,11 +467,12 @@ export class FlightScene {
         const tau = t - f.boosterSep;
         const tilt = -this._rel(s[0], s[1], at);
         const angle = boosterAttitude(f, t) + tilt;
-        at.y += lift(s[0], t > e.boostbackEnd ? landed : mount);
+        const homeFrom = e.boostbackEnd ?? f.boosterSep + 20;
+        at.y += lift(s[0], t > homeFrom ? landed : mount);
         // Two real places to land, or side by side until one is out of the story.
         const apart = this._second ? this._second.z : null;
         const clear = 4.5 * tau + 0.5 * Math.min(tau, 12) ** 2;
-        const home_ = smoothstep(e.boostbackEnd, e.landingBurnStart - 25, t);
+        const home_ = smoothstep(homeFrom, e.landingBurnStart - 25, t);
         const z0 = -k * (v.pitch + clear * (1 - home_));
         const z = i === 0 ? lerp(z0, 0, home_) : lerp(z0, apart ?? -k * 900, home_);
         this._tail(at, v.anchor, angle, -tilt, tail);
@@ -599,7 +602,7 @@ export class FlightScene {
     }
     if (this.dispensed) {
       this.dispensed.visible = chapter === 'deploy' && t > e.deploy - 8;
-      if (this.dispensed.visible) this.dispensed.userData.release(((t - e.deploy) % 150 + 150) % 150 * (t > e.deploy ? 1 : 0) + (t > e.deploy ? 0 : t - e.deploy));
+      if (this.dispensed.visible) this.dispensed.userData.release(t - e.deploy);
     }
     for (const s of this.sites) {
       if (!s.group.visible) continue;
@@ -791,7 +794,9 @@ export class FlightScene {
       // The craft's own height without what it carries: where a camera can be bolted on.
       // Falcon Heavy's other side booster, where the two land next door to each
       // other. Not always: Roman's went to zones 8.6 km apart.
-      mate: this._second && Math.hypot(this._second.phi * EARTH_R, this._second.z) < 900
+      mate: this._second
+        && Math.hypot(this._second.phi * EARTH_R, this._second.z) >= 1
+        && Math.hypot(this._second.phi * EARTH_R, this._second.z) < 900
         && this.craft === 'booster' && v.sides[1]?.visible
         ? v.sides[1].position.clone().sub(v.sides[0].position).add(this._middle()) : null,
       bare: this.craft === 'upper' || this.craft === 'ship' ? (starship ? v.upperHeight : 9.2) : this.craft === 'booster' ? this._length() : v.upperY,
@@ -881,20 +886,23 @@ export class FlightScene {
   /** Where something is on screen, 0–1 each way, or null when out of view. */
   project(point, out = { x: 0, y: 0 }) {
     _v.copy(point).project(this.camera);
-    if (_v.z > 1 || Math.abs(_v.x) > 0.98 || Math.abs(_v.y) > 0.98) return null;
+    if (_v.z < -1 || _v.z > 1 || Math.abs(_v.x) > 0.98 || Math.abs(_v.y) > 0.98) return null;
     out.x = _v.x * 0.5 + 0.5;
     out.y = 0.5 - _v.y * 0.5;
     return out;
   }
 
-  /** The stage not being followed: { id, label, at } while it is far enough away to need pointing out. */
+  /** The stage not being followed: { id, at } while it is visible and has a chapter covering this second. */
   other() {
-    const f = this.flight, c = this.craft, v = this.vehicle;
-    if (c === 'upper' && f.booster && this.t > f.boosterSep) {
+    const f = this.flight, c = this.craft, v = this.vehicle, t = this.t;
+    const has = (ids) => this.chapters.some((ch) => ids.includes(ch.id) && t >= ch.t0 - 0.5 && t <= ch.t1);
+    if (c === 'upper' && f.booster && t > f.boosterSep && has(['landing'])) {
       const group = f.heavy ? v.sides[0] : v.booster;
       if (group.visible) return { id: 'booster', at: group.position };
     }
-    if (c === 'booster' && this.t < f.events.seco1 && v.upper.visible) return { id: 'upper', at: v.upper.position };
+    if (c === 'booster' && t < f.events.seco1 && v.upper.visible && has(['separation', 'orbit'])) {
+      return { id: 'upper', at: v.upper.position };
+    }
     return null;
   }
 
@@ -909,8 +917,9 @@ export class FlightScene {
     const fly = (plume, flame, b, state, group, y) => {
       const p = pressureRatio(state[0]);
       // How far the exhaust gets before it hits the ground, along its own length.
+      const nozzleY = group.position.y + _v.set(0, y, 0).applyQuaternion(group.quaternion).y;
       const down = Math.max(0.05, -(_v.set(0, -1, 0).applyQuaternion(group.quaternion).y));
-      const floor = near ? Math.max(0.5, (group.position.y + y - groundY) / down) : 1e6;
+      const floor = near ? Math.max(0.5, (nozzleY - groundY) / down) : 1e6;
       plume.userData.set({ on: b.on, pressure: p, t, floor, size: b.size });
       flame.userData.set(b.on, b.count);
     };
@@ -988,14 +997,12 @@ export class FlightScene {
     const b = this._baked;
     const now = performance.now();
     if (b && (now - b.at < 220 || (Math.abs(Math.log((h + 400) / (b.h + 400))) < 0.12 && b.sun.angleTo(sun) < 0.06))) {
-      if (!b.forced) return;
+      return;
     }
     const u = this.sky.userData.uniforms;
     u.uDisc.value = 0; // the Sun is a light already; baked, one hot pixel sparkles
-    const stars = u.uStars.value;
     const target = this._pmrem.fromScene(this._around, 0, 1, 1000);
     u.uDisc.value = 1;
-    u.uStars.value = stars;
     this._env?.dispose();
     this._env = target;
     this.scene.environment = target.texture;
@@ -1004,7 +1011,11 @@ export class FlightScene {
   }
 
   /** The GPU forgot everything drawn on it. */
-  restore() { this._baked = null; this._env = null; }
+  restore() {
+    this._pmrem = new THREE.PMREMGenerator(this.renderer);
+    this._baked = null;
+    this._env = null;
+  }
 
   resize(w, h) {
     this.camera.aspect = w / h;

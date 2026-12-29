@@ -120,6 +120,7 @@ const shortName = (name) => {
 function mission(key, launch, upcoming) {
   const e = readTimeline(launch.timeline);
   if (!flyable(key, e)) return null;
+  if (!Number.isFinite(launch.pad?.latitude) || !Number.isFinite(launch.pad?.longitude)) return null;
   return {
     id: launch.id,
     name: shortName(launch.name),
