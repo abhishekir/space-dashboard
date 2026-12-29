@@ -18,6 +18,13 @@ runs the clock at 100×, 1,000× or 10,000× along each craft's predicted epheme
 for the Earth orbiters, fetched with the rest of the data, never extrapolated), looping back to
 now at the end; toggle it off to snap back to real-time positions.
 
+Each rocket tab opens on a launch you can fly: pick a real mission, then watch it from countdown to
+orbit or jump to a chapter — liftoff, separation, reaching orbit, deploying the payload, the booster
+coming home to a drone ship, a landing zone or the tower's arms, and Starship's ship doing the same.
+Play it cinematically, in real time or slowly; follow the director's cut, chase it, ride on board or
+stand on the ground; or drag and scroll to take the camera yourself. **Vehicle** and **Ground track**
+are the other two views.
+
 Earth and the Moon are drawn at true size, enlarged only when zoomed out so far they would shrink
 below a few pixels; the telescopes are models about 6,000× life size at one shared scale. The
 stars and the Milky Way behind them are the real ones, where they really are.
@@ -131,9 +138,15 @@ current distance, derived from the live Sun vector, so it stays correct as Earth
 perihelion and aphelion. Hardcoding 1.5 million km introduces a ~25,000 km seasonal error.
 
 **There is no public live telemetry for Starship.** Launch timing, status, pad and mission come
-from Launch Library 2 and are live. The ground track drawn in the *Flight profile* view is a
+from Launch Library 2 and are live. The ground track drawn in the *Ground track* view is a
 **planned** trajectory computed from the launch site and orbital inclination. The UI says so
 rather than implying a downlink exists.
+
+**The launches are reconstructions, not recordings.** Launch Library publishes event times for each
+flight (engine cutoff, separation, landing burn, …), normally as planned beforehand. A flight model
+(`src/flight/trajectory.js`) works out the height and speed that fit those times from published thrust,
+estimated empty weights and the air's drag. The readout says "computed, not telemetry", and shows "—"
+where nothing published fixes a figure.
 
 ---
 
@@ -153,7 +166,12 @@ by hand to published overall sizes, with layout and finishes taken from photogra
 placed by eye. Each holds its real Sun-facing attitude, but its roll
 about the Sun line is a fixed choice, not the current pointing. The sky is much brighter than an
 eye or camera would see it beside a sunlit spacecraft. Behind the rocket models, the sky's angle
-is chosen for the view; in *Flight profile* it is the sky at the launch time.
+is chosen for the view; in *Launch* and *Ground track* it is the sky at the launch time.
+
+**In a launch:** the Sun, the stars and the land below are where they were at that moment, so a
+pre-dawn launch is dark and its first stage can climb into sunlight. Pads, landing sites, the nearby
+coast, smoke and most payloads are simplified stand-ins, and rockets stay visible in Earth's shadow.
+The note at the foot of each rocket page says which of these applies to the mission being flown.
 
 **Real but not live:** Earth imagery is NASA Blue Marble (Dec 2004), Black Marble 2016 city
 lights and a static cloud composite — real geography, not today's weather. Its pixels are 10 to
@@ -184,12 +202,19 @@ scripts/
   fetch-news.mjs               Spaceflight News API → news.json
   make-seed.mjs                regenerates the committed seed snapshot
   build-sky.mjs                star catalogue + Milky Way map → public/sky/ (run by hand)
+  test-flight.mjs              offline checks on every launch the page can fly
   screenshot.mjs               headless render + smoke assertions (npm run shots)
 public/data/*.json             the static snapshots the page reads
 public/sky, textures, models   real stars, Milky Way, Earth and Moon images, NASA's Webb model
 src/
   main.js                      data loading, panel rendering, tab + countdown logic
   styles.css                   the whole interface
+  launchControls.js            the controls over a launch: chapters, pace, cameras, mission, free look
+  engineSound.js               engine noise, synthesised, off until asked for
+  flight/
+    missions.js                which launches can be flown, and their event times
+    trajectory.js              the flight model: climb, boostback, re-entry, landing
+    program.js                 chapters: how the show's time maps to the mission's
   scene/
     common.js                  Earth, Moon, labels, thick lines, bloom, env map, overlay pass
     textures.js                loads the maps, unpacked off the main thread
@@ -199,10 +224,16 @@ src/
     models.js                  Roman and Euclid models, a stand-in Webb, Sun-facing attitude
     webb.js                    NASA's detailed Webb model, its finishes and reflections (lazy)
     orbitModels.js             Hubble, Chandra, TESS, Fermi models
-    rockets.js                 Falcon 9, Falcon Heavy, Starship models
+    rockets.js                 Falcon 9, Falcon Heavy, Starship models, in parts that move
     SpaceScene.js              all seven telescopes in one scene, Earth at true size, zoomable
                                from a close-up of Hubble out past L2
-    RocketScene.js             selected rocket's model + launch-site globe and ground track
+    RocketScene.js             the rocket tabs' three views: launch, model, ground track
+    flight/
+      FlightScene.js           draws a launch at any moment of it
+      shots.js                 the director's cut, and the other cameras
+      skyEarth.js              sky, sea and land from the pad to orbit, in one shader
+      plume.js, smoke.js       flames, clouds and trails
+      sites.js, cargo.js       pads, landing zones and drone ship; what rides on top
 ```
 
 ### Implementation notes worth knowing before you edit the scenes

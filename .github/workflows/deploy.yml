@@ -59,6 +59,11 @@ jobs:
       - name: Test what a failed fetch keeps
         run: npm run test:published
 
+      # Offline guard on the launches the rocket tabs fly: every event at its
+      # published second, no stage underground, nothing that jumps or is NaN.
+      - name: Test launch flights
+        run: npm run test:flight
+
       # Each fetcher is allowed to fail without sinking the deploy: if Horizons
       # is down it leaves the data the live site already shows, and the other
       # two still refresh. `continue-on-error` + a summary step makes a partial

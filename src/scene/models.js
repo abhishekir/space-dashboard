@@ -201,8 +201,11 @@ export function createJWST() {
  * reaches farthest on the Sun side. The Solar Array Sun Shield is six panels in
  * three columns, each about 2.1 x 3 m, tapering toward the front as the real
  * ones do; the outer columns are the pair that swung out after launch.
+ *
+ * `folded`: roughly as it was launched, to fit the fairing. The outer panels lie
+ * over the middle ones, the visor is packed on the rim and the dish is tucked in.
  */
-export function createRoman() {
+export function createRoman({ folded = false } = {}) {
   const a = new Assembly();
   const f = finishes();
   const R = 1.52, B0 = 4.25, B1 = 8.7; // outer barrel
@@ -264,7 +267,9 @@ export function createRoman() {
   // Corners of the visor as [y, z, how far forward it reaches]; mirrored in z.
   const rim = [[-2.1, 0, 12.1], [-1.05, 1.86, 11.75], [0.6, 1.7, 9.95], [1.45, 1.2, 9.05]];
   a.add(f.grey, turned([[B1, R], [B1 + 0.1, R + 0.12], [B1 + 0.14, R + 0.12], [B1 + 0.14, R - 0.05]], 72));
-  for (const s of [-1, 1]) {
+  if (folded) {
+    a.add(f.silverTaut, turned([[B1 + 0.1, R + 0.1], [B1 + 0.42, R + 0.06], [B1 + 0.5, R - 0.2], [B1 + 0.52, 0]], 48));
+  } else for (const s of [-1, 1]) {
     for (let i = 0; i < 3; i++) {
       const [p, q] = [rim[i], rim[i + 1]];
       const base = ([y, z], k) => new THREE.Vector3(B1 + 0.05, y * k, s * z * k);
@@ -275,7 +280,7 @@ export function createRoman() {
       a.add(f.metal, [rod(tip(p, 0.99), tip(q, 0.99), 0.03, 6), rod(base(q, 0.89), tip(q, 0.99), 0.026, 6)]);
     }
   }
-  a.add(f.metal, rod(new THREE.Vector3(B1 + 0.05, -2.1 * 0.89, 0), new THREE.Vector3(12.1, -2.08, 0), 0.03, 6));
+  if (!folded) a.add(f.metal, rod(new THREE.Vector3(B1 + 0.05, -2.1 * 0.89, 0), new THREE.Vector3(12.1, -2.08, 0), 0.03, 6));
 
   // --- Solar Array Sun Shield, Sun side (−Y) ---------------------------------------------
   const Y = -2.22, X0 = 3.0, X1 = 5.98, X2 = 6.03, X3 = 9.0;
@@ -285,11 +290,12 @@ export function createRoman() {
     panels.push(order([[X0, 1.09], [X1, 1.09], [X1, 3.2], [X0, 3.2]]));
     panels.push(order([[X2, 0.94], [7.9, 0.94], [X3, 1.3], [X3, 2.53], [6.75, 3.27], [X2, 3.27]]));
   }
-  for (const o of panels) solarPlate(a, f, f.cellsPlum, o, Y);
+  // Folded, an outer panel is turned over about its hinge onto the middle one.
+  panels.forEach((o, i) => solarPlate(a, f, f.cellsPlum, folded && i > 1 ? o.map(([x, z]) => [x, Math.sign(z) * (2.11 - Math.abs(z))]).reverse() : o, folded && i > 1 ? Y - (i < 4 ? 0.08 : 0.16) : Y));
   for (const x of [X0 + 0.7, X0 + 2.2, X2 + 0.4, X2 + 1.5]) {
     a.add(f.metal, [-1, 1].map((s) => box(0.09, 0.1, 0.2, x, Y + 0.04, s * (x < X2 ? 1.055 : 0.9))));
     // The bright fittings that dot the real panels.
-    for (const z of [-2.7, -1.65, -0.55, 0.55, 1.65, 2.7]) a.add(f.radiator, box(0.1, 0.012, 0.1, x, Y - 0.008, z));
+    for (const z of folded ? [] : [-2.7, -1.65, -0.55, 0.55, 1.65, 2.7]) a.add(f.radiator, box(0.1, 0.012, 0.1, x, Y - 0.008, z));
   }
   // The frame that stands it off the barrel.
   for (const s of [-1, 1]) {
@@ -297,12 +303,13 @@ export function createRoman() {
     a.add(f.metal, rod(rail(X0 + 0.1), rail(8.4), 0.05));
     for (const [x0, x1] of [[3.4, 4.5], [5.4, 4.5], [5.4, 6.4], [7.3, 6.4], [7.3, 8.3]]) a.add(f.metal, rod(rail(x0), at(x1, R, s > 0 ? 52 : 128), 0.036));
     a.add(f.metal, [rod(at(2.0, 1.95, s > 0 ? 60 : 120), rail(3.4), 0.05), rod(at(2.0, 1.95, s > 0 ? 0 : 180), at(4.4, R, s > 0 ? 20 : 160), 0.05)]);
-    a.add(f.metal, rod(rail(5.4), new THREE.Vector3(5.4, Y + 0.08, s * 2.6), 0.03));
+    if (!folded) a.add(f.metal, rod(rail(5.4), new THREE.Vector3(5.4, Y + 0.08, s * 2.6), 0.03));
   }
 
   // --- High-gain antenna, 1.7 m, toward Earth (and so the Sun) from L2 ----------------------
-  a.add(f.metal, [rod(new THREE.Vector3(0.35, -1.75, 0.3), new THREE.Vector3(-0.55, -2.35, 0.3), 0.06), rod(new THREE.Vector3(-0.55, -2.35, 0.3), new THREE.Vector3(-0.6, -2.95, 0.3), 0.055), box(0.22, 0.2, 0.22, -0.55, -2.35, 0.3)]);
-  antenna(a, f, new THREE.Vector3(-0.6, -3.0, 0.3), new THREE.Vector3(0, -1, 0), 0.85, { depth: 0.3 });
+  if (folded) antenna(a, f, new THREE.Vector3(1.0, -1.95, 0.3), new THREE.Vector3(0, -1, 0), 0.85, { depth: 0.24 });
+  else a.add(f.metal, [rod(new THREE.Vector3(0.35, -1.75, 0.3), new THREE.Vector3(-0.55, -2.35, 0.3), 0.06), rod(new THREE.Vector3(-0.55, -2.35, 0.3), new THREE.Vector3(-0.6, -2.95, 0.3), 0.055), box(0.22, 0.2, 0.22, -0.55, -2.35, 0.3)]);
+  if (!folded) antenna(a, f, new THREE.Vector3(-0.6, -3.0, 0.3), new THREE.Vector3(0, -1, 0), 0.85, { depth: 0.3 });
 
   return a.build(CRAFT_SCALE);
 }

@@ -188,7 +188,87 @@ async function main() {
     if (covered.length) failures.push(`${tab.id}: footer overlaps ${covered.join(', ')}`);
   }
 
-  // The rocket scene has a second 3D mode worth capturing. Every rocket panel
+  // Fly each rocket: every chapter, two thirds of the way in, where the events
+  // are. A shader that fails or a sum that comes out NaN shows here as a blank
+  // picture or a blank readout. Reduced motion holds the show still for it.
+  for (const id of ['falcon9', 'falconheavy', 'starship']) {
+    await page.click(`#tab-${id}`);
+    await page.click('.panel.is-active .seg[data-mode="flight"]');
+    const flies = await page.evaluate(() => !document.getElementById('fl-root').hidden);
+    const note = await page.textContent('.panel.is-active [id$="view-note"]');
+    if (!flies) {
+      // Right when the feed has no event times, and then the note says so.
+      if (!/nothing to fly/.test(note)) failures.push(`${id}: no launch controls, and no word of why`);
+      continue;
+    }
+    const names = await page.$$eval('#fl-chapters .fl-chapter-name', (n) => n.map((e) => e.textContent));
+    if (names.length < 3) failures.push(`${id}: only ${names.length} chapters to the launch`);
+    for (let i = 0; i < names.length; i++) {
+      const bar = page.locator('#fl-chapters .fl-bar').nth(i);
+      const { width } = await bar.boundingBox();
+      await bar.click({ position: { x: width * 0.66, y: 1 }, force: true });
+      await page.waitForTimeout(1800);
+      const at = await page.evaluate(() => ({
+        chapter: [...document.querySelectorAll('#fl-chapters .fl-chapter')].findIndex((b) => b.classList.contains('is-active')),
+        clock: document.getElementById('fl-clock').textContent,
+        height: document.getElementById('fl-height').textContent,
+        speed: document.getElementById('fl-speed').textContent,
+      }));
+      const what = `${id} launch, ${names[i]}`;
+      if (at.chapter !== i) failures.push(`${what}: chapter ${at.chapter} is showing instead`);
+      if (!/^T[+−]\d\d:\d\d:\d\d$/.test(at.clock)) failures.push(`${what}: clock reads "${at.clock}"`);
+      // Heights are left blank ("–") only where nothing published fixes them.
+      for (const k of ['height', 'speed']) if (!/^(–|—|[\d.,]+)$/.test(at[k])) failures.push(`${what}: ${k} reads "${at[k]}"`);
+      // An empty frame is a few hundred bytes once compressed; the plainest sky is thousands.
+      const shot = await page.screenshot({ clip: { x: 660, y: 130, width: 860, height: 480 } });
+      if (shot.length < 6000) failures.push(`${what}: the picture is blank`);
+      await page.screenshot({ path: join(OUT, `${id}-launch-${i + 1}.png`) });
+      console.log(`  ✓ ${id}-launch-${i + 1}.png  ${names[i]}: ${at.clock} ${at.height} up, ${at.speed} km/h`);
+    }
+  }
+
+  // The controls round the launch. The note must be about the flight on screen,
+  // however it got there: written too early, it described the one before.
+  const noteNames = async (what) => {
+    await page.waitForTimeout(600);
+    // Nothing to fly is allowed; the pass over every chapter has checked the note says so.
+    if (await page.locator('#fl-mission option').count() === 0) return;
+    const { note, flying } = await page.evaluate(() => ({
+      note: document.querySelector('.panel.is-active [id$="view-note"]').textContent,
+      flying: document.getElementById('fl-mission').selectedOptions[0].textContent.replace(/^Next: /, '').replace(/ · [^·]*$/, ''),
+    }));
+    if (!note.startsWith(flying)) failures.push(`${what}: flying ${flying}, but the note says "${note.slice(0, 40)}…"`);
+  };
+  await page.click('#tab-falcon9');
+  await page.click('.panel.is-active .seg[data-mode="flight"]');
+  await noteNames('falcon9');
+  if (await page.locator('#fl-mission option').count() > 1) {
+    await page.selectOption('#fl-mission', { index: 1 });
+    await noteNames('falcon9, second mission');
+  }
+  await page.click('.panel.is-active .seg[data-mode="vehicle"]');
+  await page.click('#tab-falconheavy');
+  await page.click('.panel.is-active .seg[data-mode="flight"]');
+  await noteNames('falconheavy, by way of the Vehicle view');
+  await page.focus('#fl-track');
+  await page.keyboard.press('End');
+  const atEnd = await page.textContent('#fl-playLabel');
+  await page.keyboard.press('Home');
+  const atStart = await page.textContent('#fl-playLabel');
+  if (atEnd !== 'Play again' || atStart !== 'Play') failures.push(`play button says "${atEnd}" at the end and "${atStart}" at the start`);
+  // Full view has no way out in the narrow layout, so it must not survive into it.
+  await page.click('#fl-full');
+  await page.setViewportSize({ width: 820, height: 1100 });
+  await page.waitForTimeout(1000);
+  if (!await page.isVisible('.panel.is-active .panel-inner')) {
+    failures.push('full view: the panel stays hidden once the window is narrow');
+    await page.keyboard.press('Escape'); // or nothing after this can be clicked
+  }
+  await page.setViewportSize({ width: 1600, height: 950 });
+  await page.waitForTimeout(1000);
+  console.log('  ✓ launch controls');
+
+  // The rocket scene has two more 3D modes worth capturing. Every rocket panel
   // has the same toggle, so scope the click to the visible one.
   for (const id of ['falcon9', 'starship']) {
     await page.click(`#tab-${id}`);
@@ -198,6 +278,10 @@ async function main() {
     console.log(`  ✓ ${id}-profile.png`);
   }
   await page.click('.panel.is-active .seg[data-mode="vehicle"]');
+  await page.waitForTimeout(3000);
+  await page.screenshot({ path: join(OUT, 'starship-vehicle.png') });
+  console.log('  ✓ starship-vehicle.png');
+  await page.click('.panel.is-active .seg[data-mode="flight"]');
 
   // Did data actually load, or is the page showing seed/empty state?
   const freshness = await page.evaluate(
@@ -208,16 +292,44 @@ async function main() {
 
   // Mobile breakpoint — a different layout path, so it needs its own check.
   await page.setViewportSize({ width: 414, height: 896 });
-  await page.click('#tab-jwst');
-  await page.waitForTimeout(2500);
-  await page.screenshot({ path: join(OUT, 'mobile-jwst.png') });
-  console.log('  ✓ mobile-jwst.png');
+  for (const id of ['jwst', 'starship']) {
+    await page.click(`#tab-${id}`);
+    await page.waitForTimeout(2500);
+    await page.screenshot({ path: join(OUT, `mobile-${id}.png`) });
+    console.log(`  ✓ mobile-${id}.png`);
 
-  // A horizontal scrollbar at phone width is always a layout bug.
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  );
-  if (overflow > 2) failures.push(`horizontal overflow at 414px: ${overflow}px`);
+    // A horizontal scrollbar at phone width is always a layout bug.
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    if (overflow > 2) failures.push(`${id}: horizontal overflow at 414px: ${overflow}px`);
+  }
+
+  // A finger drawn along the chapters scrolls them where they are too wide for the
+  // screen, and must not wind the flight as well. Where they fit, which a flight
+  // with few chapters does, there is nothing to scroll and it winds the flight.
+  const strip = await page.locator('#fl-track').boundingBox();
+  const wide = await page.evaluate(() => {
+    const c = document.getElementById('fl-chapters');
+    return c.scrollWidth > c.clientWidth + 1;
+  });
+  const clock = () => page.textContent('#fl-clock');
+  const before = await clock();
+  const touch = await page.context().newCDPSession(page);
+  await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  const finger = (type, x) => touch.send('Input.dispatchTouchEvent', {
+    type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: strip.y + 4 }],
+  });
+  await finger('touchStart', 340);
+  for (let x = 330; x >= 220; x -= 10) await finger('touchMove', x);
+  await finger('touchEnd');
+  await page.waitForTimeout(1500);
+  const after = await clock();
+  if (wide) {
+    if (after !== before) failures.push(`swiping the chapters moved the flight from ${before} to ${after}`);
+    if (!await page.evaluate(() => document.getElementById('fl-chapters').scrollLeft > 0)) failures.push('the chapters do not scroll under a finger');
+  } else if (after === before) failures.push('the chapters fit, but dragging along them does not move the flight');
+  console.log(`  chapters at 414px: ${wide ? 'too wide, so they scroll' : 'they fit'}`);
 
   for (const a of missingAssets) failures.push(a);
 

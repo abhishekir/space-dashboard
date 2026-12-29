@@ -33,6 +33,44 @@
     </div>
     <p class="tl-clock" id="tl-clock" aria-live="off">Real time</p>
   </div>
+
+  <!-- Controls over a launch (src/launchControls.js). Shown on a rocket tab's Launch view. -->
+  <div id="fl-root" class="fl" hidden>
+    <button type="button" id="fl-other" class="fl-other" hidden title="Follow this stage instead"><i aria-hidden="true"></i><span></span></button>
+
+    <div class="fl-top">
+      <label class="fl-mission"><span>Flying</span><select id="fl-mission" aria-label="Mission to fly"></select></label>
+      <button type="button" id="fl-sound" class="fl-opt fl-icon" aria-pressed="false" title="Engine sound"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8v4h3l4 3.5v-11L6 8H3z"/><path class="fl-waves" d="M13 7.2a4 4 0 0 1 0 5.6M15.3 5a7 7 0 0 1 0 10"/></svg><span class="sr-only">Engine sound</span></button>
+      <button type="button" id="fl-full" class="fl-opt fl-icon" aria-pressed="false" title="Full view (Esc to leave)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5"/></svg><span class="sr-only">Full view</span></button>
+    </div>
+
+    <div class="fl-bottom">
+      <div class="fl-head">
+        <div class="fl-say">
+          <p class="fl-call" id="fl-call" role="status"></p>
+          <p class="fl-text" id="fl-text"></p>
+          <button type="button" class="fl-follow" id="fl-follow" hidden></button>
+        </div>
+        <div class="fl-readout" title="Worked out from the flight's published event times, the published thrust and the air's drag. No public telemetry exists.">
+          <div class="fl-fig fl-time"><b id="fl-clock">T−00:00:10</b><span id="fl-rate"></span></div>
+          <div class="fl-fig"><b><span id="fl-height"></span><small id="fl-heightUnit"></small></b><span>Altitude</span></div>
+          <div class="fl-fig"><b><span id="fl-speed"></span><small>km/h</small></b><span>Speed</span></div>
+          <p class="fl-tag"><span id="fl-who"></span> · computed, not telemetry</p>
+        </div>
+      </div>
+
+      <div id="fl-track" class="fl-track" role="slider" tabindex="0" aria-label="Flight timeline" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div id="fl-chapters" class="fl-chapters"></div>
+      </div>
+
+      <div class="fl-row">
+        <button type="button" id="fl-play" class="fl-play" data-state="play"><i aria-hidden="true"></i><span id="fl-playLabel">Play</span></button>
+        <div id="fl-paces" class="fl-group" role="group" aria-label="Pace"></div>
+        <div id="fl-cameras" class="fl-group" role="group" aria-label="Camera"></div>
+        <span id="fl-hint" class="fl-hint">Drag to look around, scroll to zoom</span>
+      </div>
+    </div>
+  </div>
 </div>
 
 <header id="topbar">
@@ -218,6 +256,11 @@
           <p class="eyebrow" data-id="status">Next flight</p>
           <h2 data-id="title"></h2>
           <p class="lede" data-id="lede"></p>
+          <div class="segmented" role="group" data-id="segmented">
+            <button class="seg is-active" data-mode="flight">Launch</button>
+            <button class="seg" data-mode="vehicle">Vehicle</button>
+            <button class="seg" data-mode="profile">Ground track</button>
+          </div>
         </div>
 
         <div class="card" data-section="countdown">
@@ -245,11 +288,7 @@
         </div>
 
         <div class="card" data-section="view">
-          <h3>3D view</h3>
-          <div class="segmented" role="group" data-id="segmented">
-            <button class="seg is-active" data-mode="vehicle">Vehicle</button>
-            <button class="seg" data-mode="profile">Flight profile</button>
-          </div>
+          <h3>About the 3D view</h3>
           <p class="note" data-id="view-note"></p>
         </div>
 
