@@ -1007,6 +1007,8 @@ function syncCovered() {
 function showRocket(key) {
   // Not before the data is in: which flight there is to fly comes from it.
   if (!shipScene || !dataIn) return;
+  // Reconcile any mode change whose dip was cancelled when leaving the tab.
+  shipScene.mode = viewMode;
   shipScene.setVehicle(key, spacex?.rockets?.[key] ?? null, { accent: ROCKETS[key].accent });
   syncLaunch();
 }
@@ -1197,6 +1199,9 @@ async function boot() {
   if (TABS.includes(initial)) {
     activeTab = initial;
     applyTabUI(initial);
+    // On a phone the tab row scrolls; keep a deep-linked tab in view on load.
+    document.getElementById(`tab-${initial}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    markTabOverflow();
   } else {
     applyTabUI(activeTab);
   }

@@ -111,8 +111,8 @@ function checkFlight(key, m) {
     mount: 5, h: 100, big: key === 'starship', mate, bare: 45,
   });
   for (const c of chapters) {
-    const shots = shotsFor(f, c.id);
-    check(`${c.id}: every shot time is non-NaN`, shots.every(([t]) => typeof t === 'number' && !Number.isNaN(t)));
+    const shots = shotsFor(c, f);
+    check(`${c.id}: every shot time is non-NaN`, shots.length > 1 && shots.every(([t]) => typeof t === 'number' && !Number.isNaN(t)));
     for (const mate of [null, new THREE.Vector3(0, 25, 0), new THREE.Vector3(0, 25, 250)]) {
       for (const [, fn] of shots) {
         const view = fn(0.5, ctx(mate));
@@ -176,18 +176,27 @@ console.log('optional events & pad validation');
   delete noTransonic.deorbitEnd;
   const f = buildFlight('starship', { ...starshipRef, events: noTransonic });
   for (const c of chaptersFor(f)) {
-    const shots = shotsFor(f, c.id);
+    const shots = shotsFor(c, f);
     check(`starship without transonic/deorbitEnd (${c.id}): non-NaN shots`,
-      shots.every(([t]) => typeof t === 'number' && !Number.isNaN(t)));
+      shots.length > 1 && shots.every(([t]) => typeof t === 'number' && !Number.isNaN(t)));
   }
 
   const [f9Ref] = missionsFor('falcon9', null);
   const noEntryEnd = { ...f9Ref.events };
   delete noEntryEnd.entryBurnEnd;
-  delete noEntryEnd.boostbackEnd;
-  const f9 = buildFlight('falcon9', { ...f9Ref, events: noEntryEnd });
-  check('f9 without entryBurnEnd/boostbackEnd: non-NaN landing shots',
-    shotsFor(f9, 'landing').every(([t]) => typeof t === 'number' && !Number.isNaN(t)));
+  const f9Pad = buildFlight('falcon9', { ...f9Ref, events: noEntryEnd });
+  const padLanding = chaptersFor(f9Pad).find((c) => c.id === 'landing');
+  const padShots = padLanding ? shotsFor(padLanding, f9Pad) : [];
+  check('f9 pad landing without entryBurnEnd: non-NaN landing shots',
+    padShots.length > 1 && padShots.every(([t]) => typeof t === 'number' && !Number.isNaN(t)));
+
+  const noBoostbackEnd = { ...noEntryEnd };
+  delete noBoostbackEnd.boostbackEnd;
+  const f9Ship = buildFlight('falcon9', { ...f9Ref, landing: 'ship', events: noBoostbackEnd });
+  const shipLanding = chaptersFor(f9Ship).find((c) => c.id === 'landing');
+  const shipShots = shipLanding ? shotsFor(shipLanding, f9Ship) : [];
+  check('f9 ship landing without entryBurnEnd/boostbackEnd: non-NaN landing shots',
+    shipShots.length > 1 && shipShots.every(([t]) => typeof t === 'number' && !Number.isNaN(t)));
 
   // A launch with no pad coordinates is rejected rather than producing NaN.
   const noPad = missionsFor('falcon9', {

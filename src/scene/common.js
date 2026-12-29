@@ -829,6 +829,29 @@ export function updateThickLine(line, points, colors = null) {
   }
 }
 
+/**
+ * Move only the craft-connected end ('start' or 'end') of an existing Line2 in
+ * place. Keeps a throttled L2 trail attached to its moving spacecraft on every
+ * frame of a time-lapse without resampling or rebuilding the full buffer.
+ */
+export function pinThickLineEnd(line, which, p) {
+  const geo = line?.geometry;
+  const start = geo?.attributes?.instanceStart;
+  if (!start?.count) return;
+  const a = start.data.array;
+  if (which === 'start') {
+    // Segment 0 is the zero-length cap [pos, pos] from front.unshift(pos);
+    // update both it and segment 1's start so the line never folds backward.
+    a[0] = p.x; a[1] = p.y; a[2] = p.z;
+    a[3] = p.x; a[4] = p.y; a[5] = p.z;
+    if (start.count > 1) { a[6] = p.x; a[7] = p.y; a[8] = p.z; }
+  } else {
+    const o = (start.count - 1) * 6 + 3;
+    a[o] = p.x; a[o + 1] = p.y; a[o + 2] = p.z;
+  }
+  start.data.needsUpdate = true;
+}
+
 const TEXTURE_SLOTS = [
   'map', 'alphaMap', 'roughnessMap', 'metalnessMap', 'normalMap', 'bumpMap',
   'emissiveMap', 'aoMap', 'displacementMap', 'lightMap', 'specularMap',

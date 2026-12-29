@@ -15,7 +15,12 @@ on:
     - cron: '*/30 * * * *'
   push:
     branches: [main]
-  workflow_dispatch: # manual "Run workflow" button
+  workflow_dispatch: # manual "Run workflow" button (and the 30-min refresh timer)
+    inputs:
+      refresh:
+        description: 'Timer-driven data refresh (skips post-deploy Chromium smoke test)'
+        type: boolean
+        default: false
 
 concurrency:
   group: deploy
@@ -137,10 +142,10 @@ jobs:
         uses: actions/deploy-pages@v5
 
   # Smoke-test the live URL after code deploys and manual runs (skipped on the
-  # 30-minute data refreshes so they don't download Chromium every half hour).
+  # 30-minute timer refreshes so they don't download Chromium every half hour).
   smoke:
     needs: deploy
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.refresh != true && inputs.refresh != 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

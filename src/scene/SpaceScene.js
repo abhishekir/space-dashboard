@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
   createEarth, createMoon, createGlowSprite, createSpikeSprite, createLabel, renderOverlay,
-  MODEL_LAYER, setLayer, makeThickLine, updateThickLine, glowIndices, gradientColors, createComposer,
+  MODEL_LAYER, setLayer, makeThickLine, updateThickLine, pinThickLineEnd, glowIndices, gradientColors, createComposer,
   frameObjects, createFlow, earthRotationAngle, OBLIQUITY_J2000,
   sunDirectionEcliptic, attachPicking, attachSmoothZoom, zoomPath, fitLineWidths, disposeObject, compileShaders,
 } from './common.js';
@@ -821,20 +821,32 @@ export class SpaceScene {
       // The followed craft's path is redrawn every frame so the trail stays
       // attached to the model in a close-up; others once a second (a minute at
       // L2, where a minute is ~60 km). In a time-lapse Earth orbiters redraw
-      // every frame while L2 paths — spanning ~1.5M km — throttle to 30 min / 6 h
-      // simulated time so GPU line buffers aren't churned every frame.
+      // every frame while L2 full-path resamples throttle to 30 min / 2 h
+      // simulated time — and between resamples, the craft-connected endpoints
+      // are pinned to m.pos in place so there is never a gap at the model.
       const due = force
         || (m.l2
           ? (lapse
-            ? Math.abs(now - m.drawnAt) > (m.key === this.focus ? 1800000 : 6 * 3600000)
+            ? Math.abs(now - m.drawnAt) > (m.key === this.focus ? 1800000 : 2 * 3600000)
             : Math.abs(now - m.drawnAt) > (m.key === this.focus ? 1000 : 60000))
           : (lapse || m.key === this.focus || Math.abs(now - m.drawnAt) > 1000));
-      if (!due) continue;
+      if (!due) {
+        if (m.l2 && m.live) this._attachPath(m);
+        continue;
+      }
       m.drawnAt = now;
       // Off the clock, split the path at the snapshot's own moment instead.
       const { start, end } = m.track;
       this._drawPath(m, m.live ? now : m.heldAt ?? Math.min(Math.max(m.snapshotT || end, start), end));
     }
+  }
+
+  /** Keep an L2 craft's throttled trail, glow, prediction, and drop line attached to `m.pos`. */
+  _attachPath(m) {
+    if (m.trail.visible) pinThickLineEnd(m.trail, 'end', m.pos);
+    if (m.glow.visible) pinThickLineEnd(m.glow, 'end', m.pos);
+    if (m.ahead.visible) pinThickLineEnd(m.ahead, 'start', m.pos);
+    if (m.drop) updateThickLine(m.drop, [m.pos, { x: m.pos.x, y: m.pos.y, z: 0 }]);
   }
 
   /**
