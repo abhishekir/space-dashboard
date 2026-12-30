@@ -163,28 +163,88 @@ async function main() {
 
   for (const tab of TABS) {
     await page.click(`#tab-${tab.id}`);
+    let tabOk = true;
     try {
       // Software rendering is slow; the render loop can starve the main thread,
-      // so give this real headroom rather than a fixed sleep.
+      // so give this real headroom rather than a fixed sleep. Also verify the
+      // clicked tab actually activated and its panel's stat tiles are visible,
+      // since hidden panels already hold stat nodes from boot.
       await page.waitForFunction(
-        (sel) => document.querySelectorAll(sel).length > 0,
-        tab.statsSel,
+        ({ id, sel }) => {
+          const btn = document.getElementById(`tab-${id}`);
+          const panel = document.getElementById(`panel-${id}`);
+          if (!btn?.classList.contains('is-active') || btn.getAttribute('aria-selected') !== 'true') return false;
+          if (!panel?.classList.contains('is-active')) return false;
+          const pr = panel.getBoundingClientRect();
+          if (pr.width <= 0 || pr.height <= 0) return false;
+          const stats = [...panel.querySelectorAll(sel)];
+          return stats.length > 0 && stats.some((el) => {
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+          });
+        },
+        { id: tab.id, sel: tab.statsSel },
       );
     } catch {
-      failures.push(`${tab.id}: no stat tiles rendered (${tab.statsSel})`);
+      tabOk = false;
+      failures.push(`${tab.id}: tab did not activate or stat tiles not visible (${tab.statsSel})`);
     }
     if (SMOKE) {
-      if (tab.id === 'jwst') {
+      if (tab.id === 'jwst' && tabOk) {
         await page.waitForTimeout(1000);
-        const shot = await page.screenshot({ clip: { x: 660, y: 130, width: 860, height: 480 } });
-        if (shot.length < 6000) failures.push('jwst: the 3D scene is blank');
+        const vis = await page.evaluate(() => {
+          const c = document.getElementById('stage-space');
+          if (!c || c.hidden || c.classList.contains('is-under')) return null;
+          const s = getComputedStyle(c);
+          const r = c.getBoundingClientRect();
+          return {
+            display: s.display,
+            visibility: s.visibility,
+            opacity: parseFloat(s.opacity),
+            w: r.width,
+            h: r.height,
+          };
+        });
+        const shown = vis && vis.display !== 'none' && vis.visibility === 'visible'
+          && vis.opacity > 0.5 && vis.w > 100 && vis.h > 100;
+        if (!shown) {
+          tabOk = false;
+          failures.push(`jwst: #stage-space is not visible (${JSON.stringify(vis)})`);
+        } else {
+          // Hide page chrome and vignette so only #stage-space contributes to
+          // the clip, then compare against a blank baseline with the canvas
+          // hidden too — otherwise UI/vignette alone clears a raw byte floor.
+          const clip = { x: 660, y: 130, width: 860, height: 480 };
+          let sceneShot;
+          let blankShot;
+          try {
+            await page.evaluate(() => {
+              const style = document.createElement('style');
+              style.id = '__smoke-clean';
+              style.textContent = 'body > :not(#viewport), #viewport > :not(#stage-space) { visibility: hidden !important; }';
+              document.head.appendChild(style);
+            });
+            sceneShot = await page.screenshot({ clip });
+            await page.evaluate(() => {
+              const style = document.getElementById('__smoke-clean');
+              if (style) style.textContent += ' #stage-space { visibility: hidden !important; }';
+            });
+            blankShot = await page.screenshot({ clip });
+          } finally {
+            await page.evaluate(() => document.getElementById('__smoke-clean')?.remove());
+          }
+          if (Buffer.compare(sceneShot, blankShot) === 0 || sceneShot.length <= blankShot.length + 2000) {
+            tabOk = false;
+            failures.push(`jwst: #stage-space capture matches blank baseline (${sceneShot.length} vs ${blankShot.length} bytes)`);
+          }
+        }
       }
-      console.log(`  ✓ ${tab.id}`);
+      console.log(`  ${tabOk ? '✓' : '✗'} ${tab.id}`);
     } else {
       // Let the camera flight settle before capturing.
       await page.waitForTimeout(2500);
       await page.screenshot({ path: join(OUT, `${tab.id}.png`) });
-      console.log(`  ✓ ${tab.id}.png`);
+      console.log(`  ${tabOk ? '✓' : '✗'} ${tab.id}.png`);
     }
 
     // The fixed footer once sat on top of whichever card reached the bottom of
@@ -294,18 +354,45 @@ async function main() {
 
   // The rocket scene has two more 3D modes worth capturing. Every rocket panel
   // has the same toggle, so scope the click to the visible one.
+  const assertRocketMode = async (id, mode) => {
+    try {
+      await page.waitForFunction(
+        ({ id, mode }) => {
+          const panel = document.getElementById(`panel-${id}`);
+          if (!panel?.classList.contains('is-active')) return false;
+          const activeSeg = panel.querySelector(`.seg[data-mode="${mode}"]`);
+          const flightSeg = panel.querySelector('.seg[data-mode="flight"]');
+          if (!activeSeg?.classList.contains('is-active')) return false;
+          if (mode !== 'flight') {
+            if (flightSeg?.classList.contains('is-active')) return false;
+            if (document.body.classList.contains('is-launch')) return false;
+            if (!document.getElementById('fl-root')?.hidden) return false;
+          }
+          return true;
+        },
+        { id, mode },
+      );
+      return true;
+    } catch {
+      failures.push(`${id}: switching to ${mode} mode did not take effect`);
+      return false;
+    }
+  };
   for (const id of SMOKE ? ['starship'] : ['falcon9', 'starship']) {
     if (!SMOKE) await page.click(`#tab-${id}`);
     await page.click('.panel.is-active .seg[data-mode="profile"]');
+    const ok = await assertRocketMode(id, 'profile');
     await page.waitForTimeout(SMOKE ? 1000 : 3000);
     if (!SMOKE) await page.screenshot({ path: join(OUT, `${id}-profile.png`) });
-    console.log(`  ✓ ${id}-profile${SMOKE ? '' : '.png'}`);
+    console.log(`  ${ok ? '✓' : '✗'} ${id}-profile${SMOKE ? '' : '.png'}`);
   }
   await page.click('.panel.is-active .seg[data-mode="vehicle"]');
+  const vehOk = await assertRocketMode('starship', 'vehicle');
   await page.waitForTimeout(SMOKE ? 1000 : 3000);
   if (!SMOKE) await page.screenshot({ path: join(OUT, 'starship-vehicle.png') });
-  console.log(`  ✓ starship-vehicle${SMOKE ? '' : '.png'}`);
+  console.log(`  ${vehOk ? '✓' : '✗'} starship-vehicle${SMOKE ? '' : '.png'}`);
   await page.click('.panel.is-active .seg[data-mode="flight"]');
+  await assertRocketMode('starship', 'flight');
 
   // Did data actually load, or is the page showing seed/empty state?
   const freshness = await page.evaluate(
