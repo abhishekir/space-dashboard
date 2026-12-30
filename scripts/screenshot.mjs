@@ -12,7 +12,8 @@
  * Usage
  *   npm run build && npm run shots         # serve ./dist and capture
  *   npm run shots -- --dev                 # capture the running vite dev server
- *   npm run shots -- --url https://…       # smoke-test a deployed URL
+ *   npm run shots -- --url https://…       # full capture against a deployed URL
+ *   npm run shots -- --smoke --url https://…  # lighter post-deploy smoke (no PNGs)
  *   npm run shots -- --out /tmp/shots
  *
  * Exits non-zero if the page throws, or if any tab fails to populate — so it
@@ -36,6 +37,7 @@ const flag = (name) => {
 
 const OUT = resolve(String(flag('out') ?? join(ROOT, 'screenshots')));
 const DEV = Boolean(flag('dev'));
+const SMOKE = Boolean(flag('smoke'));
 const URL_ARG = typeof flag('url') === 'string' ? flag('url') : null;
 const PORT = 8123;
 
@@ -107,7 +109,7 @@ const TABS = ['jwst', 'roman', 'euclid', 'hubble', 'chandra', 'tess', 'fermi', '
   .map((id) => ({ id, statsSel: `#${id}-stats .stat` }));
 
 async function main() {
-  await mkdir(OUT, { recursive: true });
+  if (!SMOKE) await mkdir(OUT, { recursive: true });
 
   let target = URL_ARG;
   let stop = () => {};
@@ -161,20 +163,89 @@ async function main() {
 
   for (const tab of TABS) {
     await page.click(`#tab-${tab.id}`);
+    let tabOk = true;
     try {
       // Software rendering is slow; the render loop can starve the main thread,
-      // so give this real headroom rather than a fixed sleep.
+      // so give this real headroom rather than a fixed sleep. Also verify the
+      // clicked tab actually activated and its panel's stat tiles are visible,
+      // since hidden panels already hold stat nodes from boot.
       await page.waitForFunction(
-        (sel) => document.querySelectorAll(sel).length > 0,
-        tab.statsSel,
+        ({ id, sel }) => {
+          const btn = document.getElementById(`tab-${id}`);
+          const panel = document.getElementById(`panel-${id}`);
+          if (!btn?.classList.contains('is-active') || btn.getAttribute('aria-selected') !== 'true') return false;
+          if (!panel?.classList.contains('is-active')) return false;
+          const pr = panel.getBoundingClientRect();
+          if (pr.width <= 0 || pr.height <= 0) return false;
+          const stats = [...panel.querySelectorAll(sel)];
+          return stats.length > 0 && stats.some((el) => {
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+          });
+        },
+        { id: tab.id, sel: tab.statsSel },
       );
     } catch {
-      failures.push(`${tab.id}: no stat tiles rendered (${tab.statsSel})`);
+      tabOk = false;
+      failures.push(`${tab.id}: tab did not activate or stat tiles not visible (${tab.statsSel})`);
     }
-    // Let the camera flight settle before capturing.
-    await page.waitForTimeout(2500);
-    await page.screenshot({ path: join(OUT, `${tab.id}.png`) });
-    console.log(`  ✓ ${tab.id}.png`);
+    if (SMOKE) {
+      if (tab.id === 'jwst' && tabOk) {
+        await page.waitForTimeout(1000);
+        const vis = await page.evaluate(() => {
+          const c = document.getElementById('stage-space');
+          if (!c || c.hidden || c.classList.contains('is-under')) return null;
+          const s = getComputedStyle(c);
+          const r = c.getBoundingClientRect();
+          return {
+            display: s.display,
+            visibility: s.visibility,
+            opacity: parseFloat(s.opacity),
+            w: r.width,
+            h: r.height,
+          };
+        });
+        const shown = vis && vis.display !== 'none' && vis.visibility === 'visible'
+          && vis.opacity > 0.5 && vis.w > 100 && vis.h > 100;
+        if (!shown) {
+          tabOk = false;
+          failures.push(`jwst: #stage-space is not visible (${JSON.stringify(vis)})`);
+        } else {
+          // Hide page chrome and vignette so only #stage-space contributes to
+          // the clip, then compare against a blank baseline with the canvas
+          // hidden too — otherwise UI/vignette alone clears a raw byte floor.
+          const clip = { x: 660, y: 130, width: 860, height: 480 };
+          let sceneShot;
+          let blankShot;
+          try {
+            await page.evaluate(() => {
+              const style = document.createElement('style');
+              style.id = '__smoke-clean';
+              style.textContent = 'body > :not(#viewport), #viewport > :not(#stage-space) { visibility: hidden !important; }';
+              document.head.appendChild(style);
+            });
+            sceneShot = await page.screenshot({ clip });
+            await page.evaluate(() => {
+              const style = document.getElementById('__smoke-clean');
+              if (style) style.textContent += ' #stage-space { visibility: hidden !important; }';
+            });
+            blankShot = await page.screenshot({ clip });
+          } finally {
+            await page.evaluate(() => document.getElementById('__smoke-clean')?.remove());
+          }
+          if (Buffer.compare(sceneShot, blankShot) === 0 || sceneShot.length <= blankShot.length + 2000) {
+            tabOk = false;
+            failures.push(`jwst: #stage-space capture matches blank baseline (${sceneShot.length} vs ${blankShot.length} bytes)`);
+          }
+        }
+      }
+      console.log(`  ${tabOk ? '✓' : '✗'} ${tab.id}`);
+    } else {
+      // Let the camera flight settle before capturing.
+      await page.waitForTimeout(2500);
+      await page.screenshot({ path: join(OUT, `${tab.id}.png`) });
+      console.log(`  ${tabOk ? '✓' : '✗'} ${tab.id}.png`);
+    }
 
     // The fixed footer once sat on top of whichever card reached the bottom of
     // the viewport. Invisible to every other check here, obvious to a reader.
@@ -196,8 +267,11 @@ async function main() {
   // Fly each rocket: every chapter, two thirds of the way in, where the events
   // are. A shader that fails or a sum that comes out NaN shows here as a blank
   // picture or a blank readout. Reduced motion holds the show still for it.
-  for (const id of ['falcon9', 'falconheavy', 'starship']) {
-    await page.click(`#tab-${id}`);
+  // In --smoke mode, check one representative chapter on Starship (already
+  // active after the tab loop) so CI stays fast under 2-vCPU SwiftShader.
+  const launchRockets = SMOKE ? ['starship'] : ['falcon9', 'falconheavy', 'starship'];
+  for (const id of launchRockets) {
+    if (!SMOKE) await page.click(`#tab-${id}`);
     await page.click('.panel.is-active .seg[data-mode="flight"]');
     const flies = await page.evaluate(() => !document.getElementById('fl-root').hidden);
     const note = await page.textContent('.panel.is-active [id$="view-note"]');
@@ -208,7 +282,8 @@ async function main() {
     }
     const names = await page.$$eval('#fl-chapters .fl-chapter-name', (n) => n.map((e) => e.textContent));
     if (names.length < 3) failures.push(`${id}: only ${names.length} chapters to the launch`);
-    for (let i = 0; i < names.length; i++) {
+    const count = SMOKE ? 1 : names.length;
+    for (let i = 0; i < count; i++) {
       const bar = page.locator('#fl-chapters .fl-bar').nth(i);
       const { width } = await bar.boundingBox();
       await bar.click({ position: { x: width * 0.66, y: 1 }, force: true });
@@ -227,8 +302,8 @@ async function main() {
       // An empty frame is a few hundred bytes once compressed; the plainest sky is thousands.
       const shot = await page.screenshot({ clip: { x: 660, y: 130, width: 860, height: 480 } });
       if (shot.length < 6000) failures.push(`${what}: the picture is blank`);
-      await page.screenshot({ path: join(OUT, `${id}-launch-${i + 1}.png`) });
-      console.log(`  ✓ ${id}-launch-${i + 1}.png  ${names[i]}: ${at.clock} ${at.height} up, ${at.speed} km/h`);
+      if (!SMOKE) await page.screenshot({ path: join(OUT, `${id}-launch-${i + 1}.png`) });
+      console.log(`  ✓ ${id}-launch-${i + 1}${SMOKE ? '' : '.png'}  ${names[i]}: ${at.clock} ${at.height} up, ${at.speed} km/h`);
     }
   }
 
@@ -244,17 +319,21 @@ async function main() {
     }));
     if (!note.startsWith(flying)) failures.push(`${what}: flying ${flying}, but the note says "${note.slice(0, 40)}…"`);
   };
-  await page.click('#tab-falcon9');
-  await page.click('.panel.is-active .seg[data-mode="flight"]');
-  await noteNames('falcon9');
-  if (await page.locator('#fl-mission option').count() > 1) {
-    await page.selectOption('#fl-mission', { index: 1 });
-    await noteNames('falcon9, second mission');
+  if (SMOKE) {
+    await noteNames('starship');
+  } else {
+    await page.click('#tab-falcon9');
+    await page.click('.panel.is-active .seg[data-mode="flight"]');
+    await noteNames('falcon9');
+    if (await page.locator('#fl-mission option').count() > 1) {
+      await page.selectOption('#fl-mission', { index: 1 });
+      await noteNames('falcon9, second mission');
+    }
+    await page.click('.panel.is-active .seg[data-mode="vehicle"]');
+    await page.click('#tab-falconheavy');
+    await page.click('.panel.is-active .seg[data-mode="flight"]');
+    await noteNames('falconheavy, by way of the Vehicle view');
   }
-  await page.click('.panel.is-active .seg[data-mode="vehicle"]');
-  await page.click('#tab-falconheavy');
-  await page.click('.panel.is-active .seg[data-mode="flight"]');
-  await noteNames('falconheavy, by way of the Vehicle view');
   await page.focus('#fl-track');
   await page.keyboard.press('End');
   const atEnd = await page.textContent('#fl-playLabel');
@@ -275,18 +354,45 @@ async function main() {
 
   // The rocket scene has two more 3D modes worth capturing. Every rocket panel
   // has the same toggle, so scope the click to the visible one.
-  for (const id of ['falcon9', 'starship']) {
-    await page.click(`#tab-${id}`);
+  const assertRocketMode = async (id, mode) => {
+    try {
+      await page.waitForFunction(
+        ({ id, mode }) => {
+          const panel = document.getElementById(`panel-${id}`);
+          if (!panel?.classList.contains('is-active')) return false;
+          const activeSeg = panel.querySelector(`.seg[data-mode="${mode}"]`);
+          const flightSeg = panel.querySelector('.seg[data-mode="flight"]');
+          if (!activeSeg?.classList.contains('is-active')) return false;
+          if (mode !== 'flight') {
+            if (flightSeg?.classList.contains('is-active')) return false;
+            if (document.body.classList.contains('is-launch')) return false;
+            if (!document.getElementById('fl-root')?.hidden) return false;
+          }
+          return true;
+        },
+        { id, mode },
+      );
+      return true;
+    } catch {
+      failures.push(`${id}: switching to ${mode} mode did not take effect`);
+      return false;
+    }
+  };
+  for (const id of SMOKE ? ['starship'] : ['falcon9', 'starship']) {
+    if (!SMOKE) await page.click(`#tab-${id}`);
     await page.click('.panel.is-active .seg[data-mode="profile"]');
-    await page.waitForTimeout(3000);
-    await page.screenshot({ path: join(OUT, `${id}-profile.png`) });
-    console.log(`  ✓ ${id}-profile.png`);
+    const ok = await assertRocketMode(id, 'profile');
+    await page.waitForTimeout(SMOKE ? 1000 : 3000);
+    if (!SMOKE) await page.screenshot({ path: join(OUT, `${id}-profile.png`) });
+    console.log(`  ${ok ? '✓' : '✗'} ${id}-profile${SMOKE ? '' : '.png'}`);
   }
   await page.click('.panel.is-active .seg[data-mode="vehicle"]');
-  await page.waitForTimeout(3000);
-  await page.screenshot({ path: join(OUT, 'starship-vehicle.png') });
-  console.log('  ✓ starship-vehicle.png');
+  const vehOk = await assertRocketMode('starship', 'vehicle');
+  await page.waitForTimeout(SMOKE ? 1000 : 3000);
+  if (!SMOKE) await page.screenshot({ path: join(OUT, 'starship-vehicle.png') });
+  console.log(`  ${vehOk ? '✓' : '✗'} starship-vehicle${SMOKE ? '' : '.png'}`);
   await page.click('.panel.is-active .seg[data-mode="flight"]');
+  await assertRocketMode('starship', 'flight');
 
   // Did data actually load, or is the page showing seed/empty state?
   const freshness = await page.evaluate(
@@ -299,9 +405,9 @@ async function main() {
   await page.setViewportSize({ width: 414, height: 896 });
   for (const id of ['jwst', 'starship']) {
     await page.click(`#tab-${id}`);
-    await page.waitForTimeout(2500);
-    await page.screenshot({ path: join(OUT, `mobile-${id}.png`) });
-    console.log(`  ✓ mobile-${id}.png`);
+    await page.waitForTimeout(SMOKE ? 1000 : 2500);
+    if (!SMOKE) await page.screenshot({ path: join(OUT, `mobile-${id}.png`) });
+    console.log(`  ✓ mobile-${id}${SMOKE ? '' : '.png'}`);
 
     // A horizontal scrollbar at phone width is always a layout bug.
     const overflow = await page.evaluate(
@@ -357,10 +463,10 @@ async function main() {
       console.log(`ASSERTION FAILURES (${failures.length}):`);
       for (const f of failures) console.log('  ✗ ' + f);
     }
-    console.log(`\nFAILED — screenshots in ${OUT}`);
+    console.log(SMOKE ? '\nFAILED' : `\nFAILED — screenshots in ${OUT}`);
     process.exit(1);
   }
-  console.log(`PASS — screenshots in ${OUT}`);
+  console.log(SMOKE ? 'PASS' : `PASS — screenshots in ${OUT}`);
 }
 
 main().catch((err) => {
