@@ -23,7 +23,7 @@
     "fetch:news": "node scripts/fetch-news.mjs",
     "fetch:all": "npm run fetch:telescopes && npm run fetch:spacex && npm run fetch:news",
     "shots": "node scripts/screenshot.mjs",
-    "smoke": "node scripts/screenshot.mjs --url"
+    "smoke": "node scripts/screenshot.mjs --smoke --url"
   },
   "dependencies": {
     "three": "^0.169.0"
