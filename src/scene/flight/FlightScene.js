@@ -371,14 +371,16 @@ export class FlightScene {
    * Where the show is
    * ---------------------------------------------------------------- */
 
-  seek(chapter, s) {
+  seek(chapter, s, { discontinuous = false } = {}) {
     const prevChapter = this.chapter;
     const prevT = this.t;
     this.chapter = clamp(chapter, 0, this.chapters.length - 1);
     this.s = clamp(s, 0, this.chapters[this.chapter].length);
     this.t = this.chapters[this.chapter].time(this.s).t;
-    // Invalidate baked metal reflections on chapter cuts or large scrubs so steel matches space/re-entry immediately.
-    if (this.chapter !== prevChapter || !Number.isFinite(prevT) || Math.abs(this.t - prevT) > 8) {
+    // Invalidate baked metal reflections on chapter cuts or explicit discontinuous
+    // scrubs/jumps (> 8 s) so steel matches space/re-entry immediately without
+    // bypassing the 220 ms cache during fast continuous cinematic coasts.
+    if (this.chapter !== prevChapter || !Number.isFinite(prevT) || (discontinuous && Math.abs(this.t - prevT) > 8)) {
       this._baked = null;
     }
   }

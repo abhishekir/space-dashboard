@@ -1265,7 +1265,11 @@ export function createResolutionGovernor(max, apply) {
   const get = (key) => {
     let s = channels.get(key);
     if (!s) {
-      s = { ratio: max, frames: [], slow: 0, fast: 0, before: null, settled: false, upCooldown: 0 };
+      s = {
+        ratio: max, frames: [], slow: 0, fast: 0,
+        before: null, trial: null, settled: false,
+        upCooldown: 0, upBackoff: 4,
+      };
       channels.set(key, s);
     }
     return s;
@@ -1279,6 +1283,23 @@ export function createResolutionGovernor(max, apply) {
     if (s.frames.length < 60) return;
     const median = s.frames.sort((a, b) => a - b)[30];
     s.frames = [];
+
+    // Evaluate an upstep trial: restore the last sustainable DPR immediately if it
+    // misses budget, and back off exponentially before attempting another trial.
+    if (s.trial) {
+      if (median > 21) {
+        s.ratio = s.trial.prevRatio;
+        s.trial = null;
+        s.slow = 0;
+        s.fast = 0;
+        s.upBackoff = Math.min(128, s.upBackoff * 2);
+        s.upCooldown = s.upBackoff;
+        apply(s.ratio, key);
+        return;
+      }
+      s.trial = null;
+      s.upBackoff = 4;
+    }
 
     if (s.before) {
       if (median > s.before.ms * 0.9) {
@@ -1304,7 +1325,7 @@ export function createResolutionGovernor(max, apply) {
         s.slow = 0;
         s.before = { ratio: s.ratio, ms: median };
         s.ratio = Math.max(MIN, Math.round(s.ratio * 0.8 * 100) / 100);
-        s.upCooldown = 3; // hold briefly before considering stepping back up
+        s.upCooldown = s.upBackoff; // hold before trialing a step back up
         apply(s.ratio, key);
       }
       return;
@@ -1318,8 +1339,10 @@ export function createResolutionGovernor(max, apply) {
         s.fast += 1;
         if (s.fast >= 4) {
           s.fast = 0;
+          const prevRatio = s.ratio;
           const next = Math.min(max, Math.round((s.ratio / 0.8) * 100) / 100);
           s.ratio = max - next < 0.05 ? max : next;
+          s.trial = { prevRatio };
           apply(s.ratio, key);
         }
       } else {

@@ -3,7 +3,10 @@ import { SpaceScene, BODIES, EARTH_MIN_PX, MOON_MIN_PX } from './scene/SpaceScen
 import { RocketScene } from './scene/RocketScene.js';
 import { ORBIT_CRAFT_EXAGGERATION } from './scene/orbitModels.js';
 import { createResolutionGovernor } from './scene/common.js';
-import { createLaunchControls } from './launchControls.js';
+import { createLaunchControls, findChapterForEvent } from './launchControls.js';
+import { missionsFor } from './flight/missions.js';
+import { buildFlight } from './flight/trajectory.js';
+import { chaptersFor } from './flight/program.js';
 
 /* ================================================================== *
  * Data
@@ -757,7 +760,7 @@ function renderRocket(key, rocket, news) {
     : 'Published by SpaceX. Payload figures are fully expendable maxima; flights that recover boosters carry less.';
 
   // --- timeline (LL2's own, when it publishes one) -------------------------
-  renderTimeline(key, rocket?.profile ?? [], { clickable: true });
+  syncRocketTimeline(key);
 
   // --- recent flights ------------------------------------------------------
   const hist = $(key, 'history');
@@ -795,9 +798,29 @@ function renderRocket(key, rocket, news) {
 }
 
 const timelineActiveIndex = {};
+const missionChaptersCache = new Map();
 
-/** Render a rocket's Flight Timeline card; rows jump straight into the 3D flight when flyable. */
-function renderTimeline(key, profile, { clickable = false } = {}) {
+function chaptersForMission(key, m) {
+  if (!m) return null;
+  if (shipScene?.vehicleKey === key && shipScene.flight?.flight?.mission?.id === m.id) {
+    return shipScene.flight.chapters;
+  }
+  const cacheKey = `${key}:${m.id}`;
+  let chs = missionChaptersCache.get(cacheKey);
+  if (!chs) {
+    chs = chaptersFor(buildFlight(key, m));
+    missionChaptersCache.set(cacheKey, chs);
+  }
+  return chs;
+}
+
+/**
+ * Render a rocket's Flight Timeline card. Each clickable button is tied to its
+ * exact simulated mission ID and only enabled when that mission's simulation
+ * chapters actually cover the event's timestamp; unsupported events and
+ * unsimulated missions render as static text.
+ */
+function renderTimeline(key, profile, { missionId = null, chapters = null, highlightable = false } = {}) {
   const list = $(key, 'timeline');
   if (!list) return;
   timelineActiveIndex[key] = -1;
@@ -815,10 +838,14 @@ function renderTimeline(key, profile, { clickable = false } = {}) {
     const ss = String(Math.round(a % 60)).padStart(2, '0');
     const timeEl = el('div', 't-time', `T${sign}${hh}:${mm}:${ss}`);
     const labelEl = el('div', 't-label', step.label);
-    if (clickable) {
-      li.dataset.t = String(step.t);
+    if (highlightable) li.dataset.t = String(step.t);
+    const covered = Boolean(
+      missionId && chapters && findChapterForEvent(chapters, key, step.t, step.label) >= 0,
+    );
+    if (covered) {
       const btn = el('button', 't-btn');
       btn.type = 'button';
+      btn.dataset.missionId = missionId;
       btn.dataset.t = String(step.t);
       btn.dataset.label = step.label ?? '';
       btn.title = 'Jump to this milestone in the 3D flight';
@@ -836,10 +863,29 @@ function renderTimeline(key, profile, { clickable = false } = {}) {
 /** Sync the Flight Timeline card to the mission currently flying (or the rocket's next flight). */
 function syncRocketTimeline(key) {
   if (!isRocket(key)) return;
+  const rocket = spacex?.rockets?.[key] ?? null;
   const active = shipScene?.vehicleKey === key && viewMode === 'flight' ? shipScene.flight?.flight?.mission : null;
-  const rows = active?.timeline?.length ? active.timeline : (spacex?.rockets?.[key]?.profile ?? []);
-  const canFly = Boolean(shipScene?.vehicleKey === key ? shipScene.missions.length : (spacex?.rockets?.[key]?.profile?.length || spacex?.rockets?.[key]?.previous?.length));
-  renderTimeline(key, rows, { clickable: canFly });
+  if (active) {
+    const rows = active.timeline?.length ? active.timeline : [];
+    renderTimeline(key, rows, {
+      missionId: active.id,
+      chapters: shipScene.flight.chapters,
+      highlightable: true,
+    });
+    return;
+  }
+  const rows = rocket?.profile ?? [];
+  const nextId = rocket?.next?.id ?? null;
+  let simMission = null;
+  if (shipScene && nextId) {
+    const list = shipScene.vehicleKey === key ? shipScene.missions : missionsFor(key, rocket);
+    simMission = list.find((m) => m.id === nextId) ?? null;
+  }
+  renderTimeline(key, rows, {
+    missionId: simMission?.id ?? null,
+    chapters: simMission ? chaptersForMission(key, simMission) : null,
+    highlightable: false,
+  });
 }
 
 /** Live-highlight the active milestone during launch playback without scrolling the outer panel. */
@@ -1069,15 +1115,19 @@ function syncCovered() {
 }
 
 const fullviewExitBtn = document.getElementById('fullview-exit');
+const hasActiveScene = () => (isRocket(activeTab) ? Boolean(shipScene) : Boolean(space));
 
 function syncFullViewExit() {
   const full = document.body.classList.contains('is-fullview');
-  if (fullviewExitBtn) fullviewExitBtn.hidden = !(full && isRocket(activeTab) && viewMode !== 'flight');
+  const flRoot = document.getElementById('fl-root');
+  const hasHudButton = (!tl.root.hidden && tl.full && !tl.full.hidden)
+    || (flRoot && !flRoot.hidden);
+  if (fullviewExitBtn) fullviewExitBtn.hidden = !(full && !hasHudButton);
 }
 
-/** Cinema / Full-View mode across telescope tabs and rocket modes (desktop > 900px). */
+/** Cinema / Full-View mode across telescope tabs and rocket modes (desktop > 900px, requires a live 3D scene). */
 function setFullView(on) {
-  const want = Boolean(on) && window.innerWidth > 900;
+  const want = Boolean(on) && window.innerWidth > 900 && hasActiveScene();
   document.body.classList.toggle('is-fullview', want);
   tl.full?.setAttribute('aria-pressed', String(want));
   document.getElementById('fl-full')?.setAttribute('aria-pressed', String(want));
@@ -1252,8 +1302,13 @@ tl.play.addEventListener('click', () => {
   tickOrbiters();
   tickL2Tiles();
 });
+const endScrub = () => { tl.scrubbing = false; };
 tl.scrub.addEventListener('pointerdown', () => { tl.scrubbing = true; });
-window.addEventListener('pointerup', () => { tl.scrubbing = false; });
+tl.scrub.addEventListener('pointercancel', endScrub);
+tl.scrub.addEventListener('change', endScrub);
+window.addEventListener('pointerup', endScrub);
+window.addEventListener('pointercancel', endScrub);
+window.addEventListener('blur', endScrub);
 tl.scrub.addEventListener('input', () => {
   if (!space || !tl.on) return;
   const frac = Math.max(0, Math.min(1, Number(tl.scrub.value) / 1000));
@@ -1279,7 +1334,7 @@ tl.speeds.addEventListener('click', (e) => {
 
 /** The controls belong to the telescope scene, in the selected telescope's colour. */
 function showTimeLapseFor(tab) {
-  tl.root.hidden = !isSpace(tab);
+  tl.root.hidden = !space || !isSpace(tab);
   if (isSpace(tab)) tl.root.style.setProperty('--accent', `#${BODIES[tab].color.toString(16).padStart(6, '0')}`);
   syncAllButton();
   tickTimeLapse(true); // its text can differ by telescope, and with it its size
@@ -1347,7 +1402,8 @@ function selectTab(tab, { push = false } = {}) {
   }
   showStage(rocket ? canvasShip : canvasSpace);
   showTimeLapseFor(tab);
-  syncFullViewExit();
+  if (document.body.classList.contains('is-fullview') && !hasActiveScene()) setFullView(false);
+  else syncFullViewExit();
   if (location.hash !== `#${tab}`) {
     history[push ? 'pushState' : 'replaceState'](null, '', `#${tab}`);
   }
@@ -1592,9 +1648,21 @@ window.matchMedia('(max-width: 900px)').addEventListener('change', (e) => {
 // stay in step with it. Clicking a Flight Timeline row jumps straight there.
 document.getElementById('panels').addEventListener('click', (e) => {
   const tlBtn = e.target.closest('.timeline .t-btn');
-  if (tlBtn && isRocket(activeTab)) {
+  if (tlBtn && isRocket(activeTab) && shipScene && launch) {
+    const missionId = tlBtn.dataset.missionId ?? '';
     const t = Number(tlBtn.dataset.t);
     const label = tlBtn.dataset.label ?? '';
+    const jumpIntoMission = () => {
+      const idx = shipScene.missions.findIndex((m) => m.id === missionId);
+      if (idx < 0) return;
+      if (shipScene.mission !== idx) {
+        shipScene.loadMission(idx);
+        launch.open();
+        syncRocketTimeline(activeTab);
+        syncNote();
+      }
+      launch.jumpToTime(t, label);
+    };
     if (viewMode !== 'flight') {
       viewMode = 'flight';
       for (const s of document.querySelectorAll('.seg')) {
@@ -1604,12 +1672,12 @@ document.getElementById('panels').addEventListener('click', (e) => {
       }
       dipRocket(() => {
         document.body.classList.toggle('is-launch', isRocket(activeTab));
-        shipScene?.setMode('flight');
+        shipScene.setMode('flight');
         syncLaunch();
-        launch?.jumpToTime(t, label);
+        jumpIntoMission();
       });
     } else {
-      launch?.jumpToTime(t, label);
+      jumpIntoMission();
     }
     if (window.innerWidth <= 900) {
       window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
