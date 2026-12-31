@@ -130,6 +130,8 @@ const SCENIC_SKY = (() => {
 const BLOOM_THRESHOLD = { vehicle: 0.62, profile: 0.6 };
 /** In flight the light is physical: sunlit white is about 1.5, an engine tens of times that. */
 const FLIGHT_BLOOM = { strength: 0.2, radius: 0.5, threshold: 2.2 };
+const _camUp = new THREE.Vector3();
+const _sitePos = new THREE.Vector3();
 
 export class RocketScene {
   constructor(canvas) {
@@ -138,6 +140,9 @@ export class RocketScene {
     /** How far right of centre the flight is framed, to clear the reading panel. */
     this.panelShift = 0.15;
     this._t = 0;
+    this._dragging = false;
+    this._spinResumeAt = 0;
+    this._spinFactor = 1;
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -158,7 +163,17 @@ export class RocketScene {
     this.controls.maxDistance = 60;
     this.controls.autoRotate = true;
     this.controls.autoRotateSpeed = 0.35;
-    this._zoom = attachSmoothZoom(canvas, this.controls, this.camera);
+    this.controls.addEventListener('start', () => {
+      this._dragging = true;
+      this._spinResumeAt = Infinity;
+    });
+    this.controls.addEventListener('end', () => {
+      this._dragging = false;
+      this._spinResumeAt = this._t + 3;
+    });
+    this._zoom = attachSmoothZoom(canvas, this.controls, this.camera, () => {
+      if (!this._dragging) this._spinResumeAt = this._t + 3;
+    });
 
     // The stack is near-pure metal, so almost all of its shading comes from the
     // environment map, not the lights. Without this it renders as a silhouette.
@@ -478,13 +493,17 @@ export class RocketScene {
     const w = Math.max(1, el.clientWidth);
     const h = Math.max(1, el.clientHeight);
     const wide = w > 900;
-    if (wide) this.camera.setViewOffset(w, h, -0.15 * w, 0, w, h);
+    const shift = wide ? this.panelShift : 0;
+    if (shift) this.camera.setViewOffset(w, h, -shift * w, 0, w, h);
     else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
 
     if (vehicle) {
+      this._dragging = false;
+      this._spinResumeAt = 0;
+      this._spinFactor = 1;
       const fit = frameObjects(this.camera, this.controls, [this.stack], {
-        padding: 1.22, xBias: wide ? 0.15 : 0, aspectW: w, aspectH: h,
+        padding: 1.22, xBias: shift, aspectW: w, aspectH: h,
       });
       this.controls.minDistance = 3;
       this.controls.maxDistance = 90;
@@ -501,7 +520,7 @@ export class RocketScene {
       this.controls.maxDistance = 60;
       // Far enough back that the globe and the full ground track both fit.
       const fit = frameObjects(this.camera, this.controls, [this.globe], {
-        padding: 1.15, xBias: wide ? 0.15 : 0, aspectW: w, aspectH: h,
+        padding: 1.15, xBias: shift, aspectW: w, aspectH: h,
       });
       const dist = fit ? fit.distance : EARTH_R * 3.4;
       // Look down on the first stretch of the track, just east of the pad.
@@ -523,12 +542,12 @@ export class RocketScene {
       this.composer.setSize(w, h);
     }
     this.camera.aspect = w / h;
-    if (w > 900) this.camera.setViewOffset(w, h, -0.15 * w, 0, w, h);
+    const shift = w > 900 ? this.panelShift : 0;
+    if (shift) this.camera.setViewOffset(w, h, -shift * w, 0, w, h);
     else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
     if (this.flight) {
       const cam = this.flight.camera;
-      const shift = w > 900 ? this.panelShift : 0;
       if (shift) cam.setViewOffset(w, h, -shift * w, 0, w, h);
       else cam.clearViewOffset();
       this.flight.resize(w, h);
@@ -660,29 +679,38 @@ export class RocketScene {
       if (!REDUCED_MOTION) this.earth.userData.tick(dt);
     }
     if (this.mode !== 'profile' && !REDUCED_MOTION) {
-      this.stack.rotation.y += dt * 0.14;
+      const wantSpin = !this._dragging && this._t >= this._spinResumeAt ? 1 : 0;
+      const easeRate = wantSpin ? 2.5 : 14;
+      this._spinFactor += (wantSpin - this._spinFactor) * (1 - Math.exp(-dt * easeRate));
+      this.stack.rotation.y += dt * 0.14 * this._spinFactor;
       this.backdrop.userData.tick(dt);
     }
 
     this._zoom.update(dt);
     this.controls.update(dt);
     this.camera.updateMatrixWorld();
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    if (this.mode === 'profile') this._layoutLabels();
+
+    this.composer.render();
+    renderOverlay(this.renderer, this.scene, this.camera);
+  }
+
+  /** Position launch-site labels in profile mode; skipped in vehicle mode where the globe is hidden. */
+  _layoutLabels() {
+    _camUp.set(0, 1, 0).applyQuaternion(this.camera.quaternion);
     for (const l of this._labels) {
-      const site = this.globe.localToWorld(l.userData.anchor.clone());
-      const d = this.camera.position.distanceTo(site);
+      _sitePos.copy(l.userData.anchor);
+      this.globe.localToWorld(_sitePos);
+      const d = this.camera.position.distanceTo(_sitePos);
       const s = THREE.MathUtils.clamp(d * 0.02, 0.25, 1.1);
       l.scale.set(s * (l.userData.aspect ?? 3), s, 1);
       // Above the pin on screen, not over it; gone once the site turns past the
       // horizon — labels ignore depth, and this one floated over the far side.
-      const height = site.dot(this.camera.position) / (EARTH_R * EARTH_R) - 1;
+      const height = _sitePos.dot(this.camera.position) / (EARTH_R * EARTH_R) - 1;
       l.material.opacity = THREE.MathUtils.smoothstep(height, 0, 0.35);
       l.visible = l.material.opacity > 0.01;
-      l.position.copy(this.globe.worldToLocal(site.addScaledVector(up, s * 1.15)));
+      l.position.copy(this.globe.worldToLocal(_sitePos.addScaledVector(_camUp, s * 1.15)));
     }
-
-    this.composer.render();
-    renderOverlay(this.renderer, this.scene, this.camera);
   }
 
   dispose() {

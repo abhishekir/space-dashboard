@@ -139,24 +139,26 @@ export function sunDirectionEcliptic(date, out = new THREE.Vector3()) {
   return out.set(Math.cos(lambda), Math.sin(lambda), 0);
 }
 
+const _zAxis = new THREE.Vector3(0, 0, 1);
+
 /**
  * Direction to the Sun in Earth-fixed coordinates (+Z north, +X Greenwich)
  * for a moment in time — i.e. where the subsolar point is. Low-precision
  * solar position (Astronomical Almanac), good to well under a degree, which is
  * far finer than a terminator drawn on a sphere a few hundred pixels across.
  */
-export function sunDirectionEarthFixed(date = new Date()) {
+export function sunDirectionEarthFixed(date = new Date(), out = new THREE.Vector3()) {
   const n = date.getTime() / 86400000 + 2440587.5 - 2451545.0;
   const lambda = sunLongitude(n);
   const eps = (23.439 - 0.0000004 * n) * DEG;
   // Ecliptic longitude -> equatorial unit vector.
-  const eq = new THREE.Vector3(
+  out.set(
     Math.cos(lambda),
     Math.cos(eps) * Math.sin(lambda),
     Math.sin(eps) * Math.sin(lambda),
   );
   // Undo Earth's rotation to land in the Earth-fixed frame.
-  return eq.applyAxisAngle(new THREE.Vector3(0, 0, 1), -earthRotationAngle(date)).normalize();
+  return out.applyAxisAngle(_zAxis, -earthRotationAngle(date)).normalize();
 }
 
 /**
@@ -226,10 +228,14 @@ export function createEarth(radius = 1, { atmosphere = 1.22, clouds = true, maxA
 
           vec2 warp;
           float tone = earthDetail(vUv, warp);
-          vec3 albedo = mix(uOcean, texture2D(uDay, vUv + warp * 0.35).rgb, uReady);
-          // Blue Marble oceans are dark and blue-dominant; that is enough of a
-          // mask to keep the sun glint off the land.
-          float water = smoothstep(0.015, 0.06, albedo.b - albedo.r) * (1.0 - smoothstep(0.12, 0.3, albedo.g));
+          vec3 rawDay = texture2D(uDay, vUv + warp * 0.35).rgb;
+          vec3 albedo = mix(uOcean, rawDay, uReady);
+          // Blue Marble oceans (in linear space) are dark and blue-dominant;
+          // gating by both blue excess and low green/red luminance separates
+          // open & coastal seas cleanly from clouds, ice caps and land.
+          float blueLead = rawDay.b - max(rawDay.r * 1.15, rawDay.g * 0.82);
+          float luma = dot(rawDay, vec3(0.299, 0.587, 0.114));
+          float water = smoothstep(0.006, 0.032, blueLead) * (1.0 - smoothstep(0.07, 0.18, luma)) * uReady + (1.0 - uReady);
 
           albedo *= 1.0 + tone * 0.55 * (1.0 - water * 0.8);
 
@@ -237,6 +243,7 @@ export function createEarth(radius = 1, { atmosphere = 1.22, clouds = true, maxA
           vec3 col = albedo * (max(mu, 0.0) * 1.35 + 0.012);
 
           // Cloud shadows: sample the cloud map a hair toward the sun.
+          float cloudCover = texture2D(uClouds, vUv + warp).r * uReady;
           float shadow = texture2D(uClouds, vUv + warp + vec2(uCloudShift, 0.0)).r * uReady;
           col *= 1.0 - 0.35 * shadow * dayMix;
 
@@ -257,10 +264,20 @@ export function createEarth(radius = 1, { atmosphere = 1.22, clouds = true, maxA
           // Moonlight: without it a night launch showed a black disc.
           col += (nightTex * 0.10 + albedo * lin(vec3(0.30, 0.40, 0.62)) * 0.16) * dark * uReady;
 
-          // Sun glint off open water — sells it as an ocean, not paint.
+          // Sun glint off clear open water — subtly roughened by micro-waves,
+          // lifted toward grazing angles by Fresnel, and masked under clouds.
+          vec2 wave = texture2D(uNoise, vUv * vec2(680.0, 340.0)).rg - 0.5;
+          vec3 tEast = normalize(cross(vec3(0.0, 0.0, 1.0), n) + vec3(1e-5, 0.0, 0.0));
+          vec3 tNorth = cross(n, tEast);
+          vec3 nOcean = normalize(n + (tEast * wave.x + tNorth * wave.y) * 0.045);
           vec3 h = normalize(sd + v);
-          float spec = pow(max(dot(n, h), 0.0), 90.0) * 1.6 + pow(max(dot(n, h), 0.0), 12.0) * 0.06;
-          col += lin(vec3(1.0, 0.93, 0.82)) * spec * water * dayMix;
+          float nh = max(dot(nOcean, h), 0.0);
+          float nv = max(dot(nOcean, v), 0.0);
+          float fresSpec = 0.35 + 0.65 * pow(max(1.0 - nv, 0.0), 3.0);
+          float spec = (pow(nh, 180.0) * 2.1 + pow(nh, 26.0) * 0.22) * fresSpec;
+          float clearSky = 1.0 - smoothstep(0.14, 0.62, cloudCover);
+          vec3 glintCol = mix(lin(vec3(1.0, 0.94, 0.84)), lin(vec3(1.0, 0.74, 0.46)), dusk * 0.75);
+          col += glintCol * spec * water * clearSky * dayMix;
 
           // Rayleigh haze thickens toward the limb on the day side.
           float fres = pow(1.0 - max(dot(n, v), 0.0), 2.6);
@@ -399,20 +416,45 @@ export function createMoon(radius = 1, { maxAniso = 1 } = {}) {
     new THREE.ShaderMaterial({
       uniforms: { uSunDir: { value: new THREE.Vector3(1, 0, 0) }, uMap: { value: map }, uReady: ready },
       vertexShader: /* glsl */ `
-        varying vec2 vUv; varying vec3 vNormalW; varying vec3 vWorldPos;
+        varying vec2 vUv; varying vec3 vNormalW; varying vec3 vTangentW; varying vec3 vWorldPos;
         void main() {
           vUv = uv;
           vNormalW = normalize(mat3(modelMatrix) * normal);
+          // Analytic longitude tangent (+u wraps around +Z north pole after rotateX).
+          vec3 tObj = vec3(-position.y, position.x, 0.0);
+          float tLen = length(tObj);
+          tObj = tLen > 1e-4 ? tObj / tLen : vec3(1.0, 0.0, 0.0);
+          vTangentW = normalize(mat3(modelMatrix) * tObj);
           vWorldPos = (modelMatrix * vec4(position, 1.0)).xyz;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }`,
       fragmentShader: /* glsl */ `
         uniform vec3 uSunDir; uniform sampler2D uMap; uniform float uReady;
-        varying vec2 vUv; varying vec3 vNormalW; varying vec3 vWorldPos;
+        varying vec2 vUv; varying vec3 vNormalW; varying vec3 vTangentW; varying vec3 vWorldPos;
+        float moonLuma(vec2 uv) {
+          vec3 c = texture2D(uMap, uv).rgb;
+          return dot(c, vec3(0.299, 0.587, 0.114));
+        }
         void main() {
           vec3 n = normalize(vNormalW);
-          float mu0 = max(dot(n, normalize(uSunDir)), 0.0);
-          float mu = max(dot(n, normalize(cameraPosition - vWorldPos)), 0.0);
+          vec3 sd = normalize(uSunDir);
+          vec3 vd = normalize(cameraPosition - vWorldPos);
+
+          // Crater micro-relief normal perturbation from moon.jpg luminance gradients.
+          // Emphasised near the terminator where grazing sunlight throws crater rims into relief.
+          vec3 t = normalize(vTangentW - n * dot(vTangentW, n));
+          vec3 b = normalize(cross(n, t));
+          vec2 texel = 1.0 / max(vec2(textureSize(uMap, 0)), vec2(256.0));
+          float gx1 = moonLuma(vUv + vec2(texel.x, 0.0)) - moonLuma(vUv - vec2(texel.x, 0.0));
+          float gy1 = moonLuma(vUv + vec2(0.0, texel.y)) - moonLuma(vUv - vec2(0.0, texel.y));
+          float gx2 = moonLuma(vUv + vec2(texel.x * 2.5, 0.0)) - moonLuma(vUv - vec2(texel.x * 2.5, 0.0));
+          float gy2 = moonLuma(vUv + vec2(0.0, texel.y * 2.5)) - moonLuma(vUv - vec2(0.0, texel.y * 2.5));
+          float macroCos = dot(n, sd);
+          float termBoost = mix(1.2, 3.2, 1.0 - smoothstep(0.0, 0.45, max(macroCos, 0.0)));
+          vec3 np = normalize(n - (t * (gx1 * 0.65 + gx2 * 0.35) + b * (gy1 * 0.65 + gy2 * 0.35)) * termBoost * uReady);
+
+          float mu0 = max(dot(np, sd), 0.0) * smoothstep(-0.04, 0.03, macroCos);
+          float mu = max(dot(np, vd), 0.0);
           // Lommel–Seeliger: dust scatters light back the way it came, so a full
           // Moon is evenly bright to its edge instead of shaded like a ball.
           float lit = 2.0 * mu0 / max(mu0 + mu, 1e-3);
@@ -966,11 +1008,19 @@ export function createFlow(points, color, { count = 36, period = 9, size = 7, fa
     total = cum[n - 1] || 1;
   };
   pts.userData.update = (t) => {
+    if (n < 2) return;
     for (let k = 0; k < count; k++) {
       const f = ((t / period) + k / count) % 1;
       const d = f * total;
-      let i = 1;
-      while (i < n - 1 && cum[i] < d) i++;
+      // Binary search cumulative arc lengths for the segment spanning `d`.
+      let lo = 1;
+      let hi = n - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (cum[mid] < d) lo = mid + 1;
+        else hi = mid;
+      }
+      const i = lo;
       const seg = cum[i] - cum[i - 1] || 1;
       tmp.lerpVectors(points[i - 1], points[i], (d - cum[i - 1]) / seg);
       pos[k * 3] = tmp.x; pos[k * 3 + 1] = tmp.y; pos[k * 3 + 2] = tmp.z;
@@ -1201,44 +1251,114 @@ export function zoomPath(travel, d0, d1) {
 }
 
 /**
- * Trades resolution for frame rate on machines that can't hold both. Judges by
- * the median of a second's frames, so a hitch doesn't count, and asks twice
- * before acting. If even the lowest setting gains nothing, the display or a
- * battery saver is the limit, not the pixels: it goes back up and leaves things
- * alone.
+ * Trades resolution for frame rate on machines that can't hold both, tracking
+ * each scene key (`'space'`, `'rocket'`, …) independently. Judges by the median
+ * of a second's frames, so a hitch doesn't count, and asks twice before acting.
+ * If even the lowest setting gains nothing, the display or a battery saver is
+ * the limit, not the pixels: it goes back up and leaves things alone. When
+ * frame times stay comfortably under budget after a step down, it smoothly
+ * steps back up toward full DPR.
  */
 export function createResolutionGovernor(max, apply) {
   const MIN = Math.min(1, max);
-  let ratio = max;
-  let frames = [];
-  let slow = 0;
-  let before = null; // { ratio, ms } from before the last step
-  let settled = false;
-  return (ms) => {
-    if (settled || (ratio <= MIN && !before)) return;
-    if (ms > 250) { frames = []; return; } // tab was in the background
-    frames.push(ms);
-    if (frames.length < 60) return;
-    const median = frames.sort((a, b) => a - b)[30];
-    frames = [];
-    if (before) {
-      if (median > before.ms * 0.9) {
-        // Frames come in whole refreshes, so one step can save work and still
-        // miss the next one. Judge from the lowest setting before giving up.
-        if (ratio > MIN) ratio = MIN;
-        else { ratio = before.ratio; settled = true; }
-        apply(ratio);
+  const channels = new Map();
+  const get = (key) => {
+    let s = channels.get(key);
+    if (!s) {
+      s = {
+        ratio: max, frames: [], slow: 0, fast: 0,
+        before: null, trial: null, settled: false,
+        upCooldown: 0, upBackoff: 4,
+      };
+      channels.set(key, s);
+    }
+    return s;
+  };
+
+  const tick = (ms, key = 'default') => {
+    const s = get(key);
+    if (s.settled) return;
+    if (ms > 250) { s.frames = []; return; } // tab was in the background or scene switched
+    s.frames.push(ms);
+    if (s.frames.length < 60) return;
+    const median = s.frames.sort((a, b) => a - b)[30];
+    s.frames = [];
+
+    // Evaluate an upstep trial: restore the last sustainable DPR immediately if it
+    // misses budget, and back off exponentially before attempting another trial.
+    if (s.trial) {
+      if (median > 21) {
+        s.ratio = s.trial.prevRatio;
+        s.trial = null;
+        s.slow = 0;
+        s.fast = 0;
+        s.upBackoff = Math.min(128, s.upBackoff * 2);
+        s.upCooldown = s.upBackoff;
+        apply(s.ratio, key);
         return;
       }
-      before = null;
+      s.trial = null;
+      s.upBackoff = 4;
     }
-    slow = median > 21 ? slow + 1 : 0;
-    if (slow < 2) return;
-    slow = 0;
-    before = { ratio, ms: median };
-    ratio = Math.max(MIN, ratio * 0.8);
-    apply(ratio);
+
+    if (s.before) {
+      if (median > s.before.ms * 0.9) {
+        // Frames come in whole refreshes, so one step can save work and still
+        // miss the next one. Judge from the lowest setting before giving up.
+        if (s.ratio > MIN) {
+          s.ratio = MIN;
+        } else {
+          s.ratio = s.before.ratio;
+          s.settled = true;
+          s.before = null;
+        }
+        apply(s.ratio, key);
+        return;
+      }
+      s.before = null;
+    }
+
+    if (median > 21) {
+      s.slow += 1;
+      s.fast = 0;
+      if (s.slow >= 2 && s.ratio > MIN) {
+        s.slow = 0;
+        s.before = { ratio: s.ratio, ms: median };
+        s.ratio = Math.max(MIN, Math.round(s.ratio * 0.8 * 100) / 100);
+        s.upCooldown = s.upBackoff; // hold before trialing a step back up
+        apply(s.ratio, key);
+      }
+      return;
+    }
+
+    s.slow = 0;
+    if (s.ratio < max) {
+      if (s.upCooldown > 0) {
+        s.upCooldown -= 1;
+      } else if (median < 17.5) {
+        s.fast += 1;
+        if (s.fast >= 4) {
+          s.fast = 0;
+          const prevRatio = s.ratio;
+          const next = Math.min(max, Math.round((s.ratio / 0.8) * 100) / 100);
+          s.ratio = max - next < 0.05 ? max : next;
+          s.trial = { prevRatio };
+          apply(s.ratio, key);
+        }
+      } else {
+        s.fast = 0;
+      }
+    }
   };
+  tick.reset = (key) => {
+    if (key) {
+      const s = channels.get(key);
+      if (s) s.frames = [];
+    } else {
+      for (const s of channels.values()) s.frames = [];
+    }
+  };
+  return tick;
 }
 
 /* ------------------------------------------------------------------ *

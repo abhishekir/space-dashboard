@@ -15,8 +15,8 @@
   <canvas id="stage-starship" hidden></canvas>
   <div id="vignette" aria-hidden="true"></div>
 
-  <!-- View controls for the telescope scene: the whole neighbourhood, and the
-       time-lapse. Shown on every telescope tab. -->
+  <!-- View controls for the telescope scene: the whole neighbourhood, the
+       time-lapse, and full view. Shown on every telescope tab. -->
   <div id="timelapse" class="timelapse" hidden>
     <div class="tl-row">
       <button type="button" id="tl-all" class="tl-toggle tl-all" aria-pressed="false">
@@ -25,14 +25,35 @@
       <button type="button" id="tl-toggle" class="tl-toggle" aria-pressed="false">
         <span class="tl-icon" aria-hidden="true"></span><span id="tl-label">Speed up time</span>
       </button>
-      <div class="tl-speeds" id="tl-speeds" role="group" aria-label="Time-lapse speed" hidden>
-        <button type="button" class="tl-speed" data-rate="100">100×</button>
-        <button type="button" class="tl-speed is-active" data-rate="1000">1,000×</button>
-        <button type="button" class="tl-speed" data-rate="10000">10,000×</button>
+      <button type="button" id="tl-full" class="tl-toggle tl-icon-btn" aria-pressed="false" title="Full view (H or Esc to leave)">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5"/></svg><span class="sr-only">Full view</span>
+      </button>
+    </div>
+    <div class="tl-panel" id="tl-panel" hidden>
+      <div class="tl-controls">
+        <button type="button" id="tl-play" class="tl-play" data-state="pause" aria-pressed="false" title="Pause time-lapse"><i aria-hidden="true"></i><span id="tl-play-label">Pause</span></button>
+        <div class="tl-speeds" id="tl-speeds" role="group" aria-label="Time-lapse speed">
+          <button type="button" class="tl-speed" data-rate="100">100×</button>
+          <button type="button" class="tl-speed is-active" data-rate="1000">1,000×</button>
+          <button type="button" class="tl-speed" data-rate="10000">10,000×</button>
+        </div>
+      </div>
+      <div class="tl-scrub-wrap">
+        <input type="range" id="tl-scrub" class="tl-scrub" min="0" max="1000" value="0" aria-label="Time-lapse scrubber across predicted ephemeris window" />
+        <div class="tl-bounds">
+          <span id="tl-start">Now</span>
+          <span id="tl-end"></span>
+        </div>
       </div>
     </div>
     <p class="tl-clock" id="tl-clock" aria-live="off">Real time</p>
   </div>
+
+  <!-- Exit full-view pill for rocket vehicle/profile modes where neither HUD above is shown. -->
+  <button type="button" id="fullview-exit" class="fullview-exit" hidden title="Exit full view (H or Esc)">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 3v4.5H3M17 7.5h-4.5V3M12.5 17v-4.5H17M3 12.5h4.5V17"/></svg>
+    <span>Exit full view</span>
+  </button>
 
   <!-- Controls over a launch (src/launchControls.js). Shown on a rocket tab's Launch view. -->
   <div id="fl-root" class="fl" hidden>
@@ -40,8 +61,8 @@
 
     <div class="fl-top">
       <label class="fl-mission"><span>Flying</span><select id="fl-mission" aria-label="Mission to fly"></select></label>
-      <button type="button" id="fl-sound" class="fl-opt fl-icon" aria-pressed="false" title="Engine sound"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8v4h3l4 3.5v-11L6 8H3z"/><path class="fl-waves" d="M13 7.2a4 4 0 0 1 0 5.6M15.3 5a7 7 0 0 1 0 10"/></svg><span class="sr-only">Engine sound</span></button>
-      <button type="button" id="fl-full" class="fl-opt fl-icon" aria-pressed="false" title="Full view (Esc to leave)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5"/></svg><span class="sr-only">Full view</span></button>
+      <button type="button" id="fl-sound" class="fl-opt fl-icon" aria-pressed="false" title="Engine sound (M)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8v4h3l4 3.5v-11L6 8H3z"/><path class="fl-waves" d="M13 7.2a4 4 0 0 1 0 5.6M15.3 5a7 7 0 0 1 0 10"/></svg><span class="sr-only">Engine sound</span></button>
+      <button type="button" id="fl-full" class="fl-opt fl-icon" aria-pressed="false" title="Full view (H or Esc to leave)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5"/></svg><span class="sr-only">Full view</span></button>
     </div>
 
     <div class="fl-bottom">

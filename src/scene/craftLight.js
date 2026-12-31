@@ -29,11 +29,13 @@ function surroundings() {
         uSky: { value: null }, uHasSky: { value: 0 },
         uSun: { value: new THREE.Vector3(1, 0, 0) },
         uFromEarth: { value: new THREE.Vector3(1e6, 0, 0) },
+        uSunScale: { value: 1 },
       },
       vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: /* glsl */ `
         uniform sampler2D uSky; uniform float uHasSky;
         uniform vec3 uSun; uniform vec3 uFromEarth; // in Earth radii
+        uniform float uSunScale;
         varying vec3 vDir;
         ${EARTH_CLOUDS}
         void main() {
@@ -44,8 +46,8 @@ function surroundings() {
           // across, latitude up.
           vec2 uv = vec2(fract(atan(-d.y, -d.x) / 6.2831853), 1.0 - acos(clamp(d.z, -1.0, 1.0)) / 3.14159265);
           c += textureLod(uSky, uv, 2.0).rgb * 1.3 * uHasSky;
-          // A soft Sun: the sharp one is the directional light's own highlight.
-          c += vec3(1.0, 0.94, 0.84) * (pow(max(toSun, 0.0), 90.0) * 9.0 + pow(max(toSun, 0.0), 7.0) * 1.1);
+          // A soft Sun: dimmed when Earth occults the Sun from this craft.
+          c += vec3(1.0, 0.94, 0.84) * (pow(max(toSun, 0.0), 90.0) * 9.0 + pow(max(toSun, 0.0), 7.0) * 1.1) * uSunScale;
 
           float b = dot(uFromEarth, d);
           float disc = b * b - dot(uFromEarth, uFromEarth) + 1.0;
@@ -99,12 +101,13 @@ export class CraftReflections {
    * radii) with the Sun along `sun`. Hands back the one it has while nothing
    * would look different.
    */
-  at(fromEarth, sun, key, now) {
+  at(fromEarth, sun, key, now, sunScale = 1) {
     const was = this.baked;
     const far = fromEarth.length();
     const sky = this.milkyWay;
     // Earth turns over a low orbiter in 95 minutes, 4° a minute; from L2 it is a dot.
     const moved = was && was.key === key && was.sky === sky
+      && Math.abs((was.sunScale ?? 1) - sunScale) < 0.08
       && was.sun.angleTo(sun) < 0.02 && (far > 30 || (was.fromEarth.angleTo(fromEarth) < 0.045 && now - was.t >= 0))
       ? 0 : 1;
     // In a time-lapse a lap takes seconds: no more than a few times a second.
@@ -114,10 +117,11 @@ export class CraftReflections {
     u.uFromEarth.value.copy(fromEarth);
     u.uSky.value = sky;
     u.uHasSky.value = sky ? 1 : 0;
+    u.uSunScale.value = sunScale;
     const target = this.pmrem.fromScene(this.scene, 0.015, 0.1, 100);
     this.target?.dispose();
     this.target = target;
-    this.baked = { key, sky, sun: sun.clone(), fromEarth: fromEarth.clone(), t: now };
+    this.baked = { key, sky, sun: sun.clone(), fromEarth: fromEarth.clone(), sunScale, t: now };
     return target.texture;
   }
 }

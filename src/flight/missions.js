@@ -133,6 +133,7 @@ function mission(key, launch, upcoming) {
     boosters: launch.boosters ?? [],
     spacecraft: launch.spacecraft ?? null,
     events: e,
+    timeline: launch.timeline ?? [],
     landing: recovery(key, launch, e),
     landingSites: (launch.boosters ?? []).filter((b) => b.landing?.attempt).map((b) => b.landing.location).filter(Boolean),
     shipReturn: key === 'starship' ? shipRecovery(launch, e) : null,

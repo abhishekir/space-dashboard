@@ -264,6 +264,46 @@ export function padCloud({ from, to, scale, count = 420, trench = [1, 0], seed =
 }
 
 /**
+ * Water-deluge steam burst around liftoff (T−2 s to T+8 s): dense, buoyant
+ * white steam flashed instantaneously under the launch mount and blasted
+ * radially outward across the pad apron, especially vivid for 33 Raptors and
+ * Falcon Heavy's 27 Merlins. Pure function of mission time `t` (scrubbable).
+ */
+export function delugeCloud({ from = -2.0, to = 8.0, scale = 14, count = 320, seed = 61, power = 1 } = {}) {
+  const rnd = sequence(seed);
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const k = rnd();
+    const born = from + (to - from) * (k ** 1.15);
+    const angle = rnd() * Math.PI * 2;
+    const radial = (22 + rnd() * 34) * Math.sqrt(scale / 10) * (0.85 + 0.35 * power);
+    const vx = Math.cos(angle) * radial;
+    const vz = Math.sin(angle) * radial;
+    const dragK = 0.34 + rnd() * 0.22;
+    const rise = (4.0 + rnd() * 7.5) * (0.8 + 0.35 * power);
+    const r0 = scale * (0.25 + rnd() * 0.45);
+    const x0 = Math.cos(angle) * r0;
+    const z0 = Math.sin(angle) * r0;
+    const y0 = 0.8 + rnd() * scale * 0.35;
+    const s0 = scale * (0.55 + rnd() * 0.55);
+    const grow = scale * (1.5 + rnd() * 2.1);
+    const life = 18 + rnd() * 18;
+    const peak = Math.min(0.95, (0.55 + rnd() * 0.35) * (0.82 + 0.25 * power));
+    out.push({
+      born, life, seed: rnd(), warm: 0.92 - k * 0.25, pad: true,
+      at(age, p) {
+        const reach = (1 - Math.exp(-dragK * age)) / dragK;
+        const plumeLift = rise * (age - (1 - Math.exp(-0.7 * age)) * 0.95);
+        p.set(x0 + vx * reach + 1.2 * age, y0 + plumeLift, z0 + vz * reach + 0.5 * age);
+      },
+      size: (age) => s0 + grow * (1 - Math.exp(-age * 0.52)) + age * scale * 0.06,
+      alpha: (age) => peak * smooth(age, 0, 0.45) * (1 - smooth(age, life * 0.32, life)),
+    });
+  }
+  return out;
+}
+
+/**
  * The trail left along a climb (or a fall): `path(t, p)` gives the nozzle's place
  * at mission time `t`. Thick low down, gone where the air is too thin to hold it.
  */

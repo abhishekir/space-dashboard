@@ -15,11 +15,12 @@ const PACES = {
   slow: { label: 'Slow', title: 'A quarter of the speed' },
 };
 const CAMERAS = {
-  cinematic: { label: 'Director', title: 'Cuts between cameras as the flight goes' },
-  chase: { label: 'Chase', title: 'Flying alongside' },
-  onboard: { label: 'Onboard', title: 'Bolted to the rocket, looking back' },
-  ground: { label: 'Ground', title: 'A long lens near the pad or landing site' },
+  cinematic: { label: 'Director', title: 'Cuts between cameras as the flight goes (1)' },
+  chase: { label: 'Chase', title: 'Flying alongside (2)' },
+  onboard: { label: 'Onboard', title: 'Bolted to the rocket, looking back (3)' },
+  ground: { label: 'Ground', title: 'A long lens near the pad or landing site (4)' },
 };
+const CAMERA_KEYS = Object.keys(CAMERAS);
 const nf = (n, d = 0) => n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 
 function clockText(t) {
@@ -41,10 +42,30 @@ const el = (tag, cls, text) => {
 };
 
 /**
+ * Resolve which chapter actually covers a timeline event at mission time `t`
+ * (seconds from T0). Returns -1 when no chapter covers `t`, so unsupported
+ * milestones are never silently clamped to an unrelated boundary.
+ */
+export function findChapterForEvent(chapters, key, t, label = '') {
+  if (!chapters?.length || !Number.isFinite(t)) return -1;
+  const covers = (c) => t >= c.t0 - 1e-3 && t <= c.t1 + 1e-3;
+  const isShipReturn = key === 'starship' && /ship|re-?entry|splashdown|flap/i.test(label);
+  const isBoosterBack = !isShipReturn && /booster|touchdown|landing|entry|boostback|catch/i.test(label);
+  if (isBoosterBack) {
+    const i = chapters.findIndex((c) => c.id === 'landing' && covers(c));
+    if (i >= 0) return i;
+  } else if (isShipReturn) {
+    const i = chapters.findIndex((c) => c.id === 'return' && covers(c));
+    if (i >= 0) return i;
+  }
+  return chapters.findIndex(covers);
+}
+
+/**
  * `ship`: the RocketScene. `canvas`: what to drag on. `still`: the viewer prefers
  * less motion. `onMission`: called once a mission picked from the list has loaded.
  */
-export function createLaunchControls({ ship, canvas, still, onMission = () => {} }) {
+export function createLaunchControls({ ship, canvas, still, onMission = () => {}, onTime = () => {}, onFullToggle = null }) {
   const q = (id) => document.getElementById(`fl-${id}`);
   const root = q('root');
   const ui = Object.fromEntries(['clock', 'rate', 'height', 'heightUnit', 'speed', 'who', 'call', 'text', 'track', 'chapters', 'play', 'playLabel',
@@ -106,12 +127,13 @@ export function createLaunchControls({ ship, canvas, still, onMission = () => {}
     const F = ship.flight;
     return !!F?.flight && F.chapter === F.chapters.length - 1 && F.s >= F.current.length - 0.01;
   };
-  ui.play.addEventListener('click', () => {
+  const togglePlay = () => {
     const F = flight();
     if (!F) return;
-    if (!state.playing && atEnd()) F.seek(0, 0);
+    if (!state.playing && atEnd()) F.seek(0, 0, { discontinuous: true });
     setPlaying(!state.playing);
-  });
+  };
+  ui.play.addEventListener('click', togglePlay);
 
   ui.mission.addEventListener('change', () => {
     ship.loadMission(ui.mission.selectedIndex);
@@ -119,31 +141,35 @@ export function createLaunchControls({ ship, canvas, still, onMission = () => {}
     onMission();
   });
 
-  ui.sound.addEventListener('click', () => {
+  const toggleSound = () => {
     const on = sound.toggle();
     ui.sound.setAttribute('aria-pressed', String(on));
-  });
+  };
+  ui.sound.addEventListener('click', toggleSound);
 
-  const setFull = (on) => {
+  const setFullLocal = (on) => {
     document.body.classList.toggle('is-fullview', on);
     ui.full.setAttribute('aria-pressed', String(on));
     ship.panelShift = on ? 0 : 0.15;
     ship.resize();
     measureBox();
   };
-  ui.full.addEventListener('click', () => setFull(!document.body.classList.contains('is-fullview')));
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && document.body.classList.contains('is-fullview')) setFull(false);
-  });
-  // The narrow layout has no full view, nor the button to leave it by: turning a
-  // tablet on its side and back would strand the panel out of sight.
-  window.matchMedia('(max-width: 900px)').addEventListener('change', (e) => { if (e.matches) setFull(false); });
+  const triggerFull = (on) => (onFullToggle ? onFullToggle(on) : setFullLocal(on));
+  ui.full.addEventListener('click', () => triggerFull(!document.body.classList.contains('is-fullview')));
+  if (!onFullToggle) {
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && document.body.classList.contains('is-fullview')) setFullLocal(false);
+    });
+    // The narrow layout has no full view, nor the button to leave it by: turning a
+    // tablet on its side and back would strand the panel out of sight.
+    window.matchMedia('(max-width: 900px)').addEventListener('change', (e) => { if (e.matches) setFullLocal(false); });
+  }
 
   /* ------------------------------ Chapters ------------------------------ */
 
   /** Go there, playing or not as before. The button's label depends on where that is. */
   const seek = (i, s) => {
-    flight().seek(i, s);
+    flight().seek(i, s, { discontinuous: true });
     setPlaying(state.playing);
     refresh(true);
   };
@@ -181,7 +207,7 @@ export function createLaunchControls({ ship, canvas, still, onMission = () => {}
     if (i < 0) i = bars.length - 1;
     const r = bars[i];
     const F = flight();
-    F.seek(i, Math.min(1, Math.max(0, (x - r.left) / r.width)) * F.chapters[i].length);
+    F.seek(i, Math.min(1, Math.max(0, (x - r.left) / r.width)) * F.chapters[i].length, { discontinuous: true });
     refresh(true);
   };
   ui.track.addEventListener('pointerdown', (e) => {
@@ -252,6 +278,92 @@ export function createLaunchControls({ ship, canvas, still, onMission = () => {}
   };
   ui.follow.addEventListener('click', follow);
   ui.other.addEventListener('click', follow);
+
+  /** Shift mission time by `dtSec` seconds in mission-time order (never reversing across presentation cuts). */
+  const nudgeMissionTime = (dtSec) => {
+    const F = flight();
+    if (!F?.flight) return;
+    const ch = F.current;
+    const chs = F.chapters;
+    const targetT = F.t + dtSec;
+    if (targetT >= ch.t0 - 1e-3 && targetT <= ch.t1 + 1e-3) {
+      seek(F.chapter, ch.show(Math.max(ch.t0, Math.min(ch.t1, targetT))));
+      return;
+    }
+    // Resolve targetT against chapters that actually cover it, preferring same craft.
+    let idx = chs.findIndex((c, i) => i !== F.chapter && c.craft === ch.craft && targetT >= c.t0 - 1e-3 && targetT <= c.t1 + 1e-3);
+    if (idx < 0) idx = chs.findIndex((c, i) => i !== F.chapter && targetT >= c.t0 - 1e-3 && targetT <= c.t1 + 1e-3);
+    if (idx >= 0) {
+      const next = chs[idx];
+      seek(idx, next.show(Math.max(next.t0, Math.min(next.t1, targetT))));
+      return;
+    }
+    // Bridge tiny sequential gaps (e.g. the 1 s gap between launch and separation) only if strictly in the requested direction.
+    if (dtSec > 0) {
+      let best = -1, bestT0 = Infinity;
+      chs.forEach((c, i) => {
+        if (i !== F.chapter && c.t0 > F.t && c.t0 <= targetT && c.t0 < bestT0) { bestT0 = c.t0; best = i; }
+      });
+      if (best >= 0) {
+        const next = chs[best];
+        seek(best, next.show(Math.min(next.t1, targetT)));
+        return;
+      }
+    } else if (dtSec < 0) {
+      let best = -1, bestT1 = -Infinity;
+      chs.forEach((c, i) => {
+        if (i !== F.chapter && c.t1 < F.t && c.t1 >= targetT && c.t1 > bestT1) { bestT1 = c.t1; best = i; }
+      });
+      if (best >= 0) {
+        const prev = chs[best];
+        seek(best, prev.show(Math.max(prev.t0, targetT)));
+        return;
+      }
+    }
+    // Otherwise stop at the current chapter's boundary rather than jumping in the opposite direction.
+    seek(F.chapter, dtSec < 0 ? 0 : ch.length);
+  };
+
+  /** Jump straight to a published mission-timeline moment (in seconds from T0). */
+  const jumpToTime = (t, label = '') => {
+    const F = flight();
+    if (!F?.flight || !Number.isFinite(t)) return false;
+    const idx = findChapterForEvent(F.chapters, F.key, t, label);
+    if (idx < 0) return false;
+    const ch = F.chapters[idx];
+    seek(idx, ch.show(Math.max(ch.t0, Math.min(ch.t1, t))));
+    return true;
+  };
+
+  // Launch simulator keyboard shortcuts (never hijack form inputs or modified keys).
+  window.addEventListener('keydown', (e) => {
+    const F = flight();
+    if (!F?.flight || e.metaKey || e.ctrlKey || e.altKey) return;
+    const target = e.target;
+    if (target?.closest?.('input, select, textarea, [contenteditable=""], [contenteditable="true"]')) return;
+
+    if (e.code === 'Space' || e.key === ' ') {
+      if (target?.closest?.('button, a')) return;
+      e.preventDefault();
+      togglePlay();
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      if (target === ui.track || target?.closest?.('#tabs')) return;
+      e.preventDefault();
+      nudgeMissionTime(e.key === 'ArrowRight' ? 5 : -5);
+    } else if (e.key >= '1' && e.key <= '4') {
+      const cam = CAMERA_KEYS[Number(e.key) - 1];
+      if (cam) { e.preventDefault(); setCamera(cam); }
+    } else if (e.key === 'm' || e.key === 'M') {
+      e.preventDefault();
+      toggleSound();
+    } else if (e.key === 'f' || e.key === 'F') {
+      if (F.other()) { e.preventDefault(); follow(); }
+    } else if (e.key === '[') {
+      if (F.chapter > 0) { e.preventDefault(); jump(F.chapter - 1); }
+    } else if (e.key === ']') {
+      if (F.chapter < F.chapters.length - 1) { e.preventDefault(); jump(F.chapter + 1); }
+    }
+  });
 
   /* ------------------------ Looking round by hand ------------------------ */
 
@@ -364,6 +476,7 @@ export function createLaunchControls({ ship, canvas, still, onMission = () => {}
     const o = F.other();
     ui.follow.hidden = !o;
     if (o) put(ui.follow, 'follow', `Follow the ${o.id === 'booster' ? (F.flight.heavy ? 'side booster' : 'booster') : falcon ? 'second stage' : 'ship'} instead`);
+    onTime(r.t, F);
   }
 
   // Cached canvas box so placeOther never triggers a synchronous layout each frame.
@@ -405,7 +518,7 @@ export function createLaunchControls({ ship, canvas, still, onMission = () => {}
     ui.mission.disabled = list.length < 2;
     root.classList.toggle('is-single', list.length < 2);
     buildChapters();
-    F.seek(0, 0);
+    F.seek(0, 0, { discontinuous: true });
     setCamera('cinematic');
     clearPointers();
     measureBox();
@@ -427,7 +540,7 @@ export function createLaunchControls({ ship, canvas, still, onMission = () => {}
       root.hidden = true;
       clearPointers();
       sound.set(0);
-      if (document.body.classList.contains('is-fullview')) setFull(false);
+      if (!onFullToggle && document.body.classList.contains('is-fullview')) setFullLocal(false);
     },
     /** Once a frame, before the scene draws. */
     frame(dt) {
@@ -442,8 +555,11 @@ export function createLaunchControls({ ship, canvas, still, onMission = () => {}
       }
       if (state.playing && !state.scrub) advance(dt);
       refresh();
-      sound.set(state.playing ? F.loudness() : 0, F.key === 'starship');
+      const altKm = (F._o?.h ?? 0) / 1000;
+      sound.set(state.playing ? F.loudness() : 0, F.key === 'starship', altKm);
     },
+    jumpToTime,
+    measureBox,
     get playing() { return state.playing; },
     setPlaying,
   };

@@ -3,7 +3,10 @@ import { SpaceScene, BODIES, EARTH_MIN_PX, MOON_MIN_PX } from './scene/SpaceScen
 import { RocketScene } from './scene/RocketScene.js';
 import { ORBIT_CRAFT_EXAGGERATION } from './scene/orbitModels.js';
 import { createResolutionGovernor } from './scene/common.js';
-import { createLaunchControls } from './launchControls.js';
+import { createLaunchControls, findChapterForEvent } from './launchControls.js';
+import { missionsFor } from './flight/missions.js';
+import { buildFlight } from './flight/trajectory.js';
+import { chaptersFor } from './flight/program.js';
 
 /* ================================================================== *
  * Data
@@ -154,7 +157,7 @@ const SCALE_NOTE = `In the 3D view Earth and the Moon are drawn at true size, en
 
 /** For the two telescopes seen against Earth from close up (DETAIL_GLSL in common.js). */
 const NEAR_EARTH_NOTE = 'Earth is NASA imagery, not today\'s weather; detail finer than its 10 to 20 km pixels is generated. '
-  + 'The telescope stays lit even where it crosses Earth\'s shadow.';
+  + 'The telescope dims through a warm amber penumbra into Earth\'s shadow, where cool blue earthshine and a faint fill keep it visible.';
 
 /** Write a stat tile's value and sub line in place. */
 function setTile(tile, value, unit, sub) {
@@ -757,24 +760,7 @@ function renderRocket(key, rocket, news) {
     : 'Published by SpaceX. Payload figures are fully expendable maxima; flights that recover boosters carry less.';
 
   // --- timeline (LL2's own, when it publishes one) -------------------------
-  const tl = $(key, 'timeline');
-  tl.replaceChildren();
-  const profile = rocket?.profile ?? [];
-  if (!profile.length) {
-    tl.append(el('p', 'empty', 'No published timeline for this flight in the launch feed.'));
-  } else {
-    for (const step of profile) {
-      const li = el('li');
-      const sign = step.t < 0 ? '−' : '+';
-      const a = Math.abs(step.t);
-      const hh = String(Math.floor(a / 3600)).padStart(2, '0');
-      const mm = String(Math.floor((a % 3600) / 60)).padStart(2, '0');
-      const ss = String(Math.round(a % 60)).padStart(2, '0');
-      li.append(el('div', 't-time', `T${sign}${hh}:${mm}:${ss}`));
-      li.append(el('div', 't-label', step.label));
-      tl.append(li);
-    }
-  }
+  syncRocketTimeline(key);
 
   // --- recent flights ------------------------------------------------------
   const hist = $(key, 'history');
@@ -809,6 +795,126 @@ function renderRocket(key, rocket, news) {
 
   renderFeed($(key, 'feed'), news?.feeds?.[key],
     'No recent articles in the snapshot. The news fetcher populates this on the next CI run.');
+}
+
+const timelineActiveIndex = {};
+const missionChaptersCache = new Map();
+
+function chaptersForMission(key, m) {
+  if (!m) return null;
+  if (shipScene?.vehicleKey === key && shipScene.flight?.flight?.mission?.id === m.id) {
+    return shipScene.flight.chapters;
+  }
+  const cacheKey = `${key}:${m.id}`;
+  let chs = missionChaptersCache.get(cacheKey);
+  if (!chs) {
+    chs = chaptersFor(buildFlight(key, m));
+    missionChaptersCache.set(cacheKey, chs);
+  }
+  return chs;
+}
+
+/**
+ * Render a rocket's Flight Timeline card. Each clickable button is tied to its
+ * exact simulated mission ID and only enabled when that mission's simulation
+ * chapters actually cover the event's timestamp; unsupported events and
+ * unsimulated missions render as static text.
+ */
+function renderTimeline(key, profile, { missionId = null, chapters = null, highlightable = false } = {}) {
+  const list = $(key, 'timeline');
+  if (!list) return;
+  timelineActiveIndex[key] = -1;
+  list.replaceChildren();
+  if (!profile?.length) {
+    list.append(el('p', 'empty', 'No published timeline for this flight in the launch feed.'));
+    return;
+  }
+  for (const step of profile) {
+    const li = el('li');
+    const sign = step.t < 0 ? '−' : '+';
+    const a = Math.abs(step.t);
+    const hh = String(Math.floor(a / 3600)).padStart(2, '0');
+    const mm = String(Math.floor((a % 3600) / 60)).padStart(2, '0');
+    const ss = String(Math.round(a % 60)).padStart(2, '0');
+    const timeEl = el('div', 't-time', `T${sign}${hh}:${mm}:${ss}`);
+    const labelEl = el('div', 't-label', step.label);
+    if (highlightable) li.dataset.t = String(step.t);
+    const covered = Boolean(
+      missionId && chapters && findChapterForEvent(chapters, key, step.t, step.label) >= 0,
+    );
+    if (covered) {
+      const btn = el('button', 't-btn');
+      btn.type = 'button';
+      btn.dataset.missionId = missionId;
+      btn.dataset.t = String(step.t);
+      btn.dataset.label = step.label ?? '';
+      btn.title = 'Jump to this milestone in the 3D flight';
+      btn.append(timeEl, labelEl);
+      li.append(btn);
+    } else {
+      const wrap = el('div', 't-static');
+      wrap.append(timeEl, labelEl);
+      li.append(wrap);
+    }
+    list.append(li);
+  }
+}
+
+/** Sync the Flight Timeline card to the mission currently flying (or the rocket's next flight). */
+function syncRocketTimeline(key) {
+  if (!isRocket(key)) return;
+  const rocket = spacex?.rockets?.[key] ?? null;
+  const active = shipScene?.vehicleKey === key && viewMode === 'flight' ? shipScene.flight?.flight?.mission : null;
+  if (active) {
+    const rows = active.timeline?.length ? active.timeline : [];
+    renderTimeline(key, rows, {
+      missionId: active.id,
+      chapters: shipScene.flight.chapters,
+      highlightable: true,
+    });
+    return;
+  }
+  const rows = rocket?.profile ?? [];
+  const nextId = rocket?.next?.id ?? null;
+  let simMission = null;
+  if (shipScene && nextId) {
+    const list = shipScene.vehicleKey === key ? shipScene.missions : missionsFor(key, rocket);
+    simMission = list.find((m) => m.id === nextId) ?? null;
+  }
+  renderTimeline(key, rows, {
+    missionId: simMission?.id ?? null,
+    chapters: simMission ? chaptersForMission(key, simMission) : null,
+    highlightable: false,
+  });
+}
+
+/** Live-highlight the active milestone during launch playback without scrolling the outer panel. */
+function syncTimelineHighlight(key, t) {
+  const list = $(key, 'timeline');
+  if (!list) return;
+  const items = list.querySelectorAll('li[data-t]');
+  if (!items.length) return;
+  let activeIdx = -1;
+  if (t != null) {
+    for (let i = 0; i < items.length; i++) {
+      if (Number(items[i].dataset.t) <= t + 0.5) activeIdx = i;
+      else break;
+    }
+  }
+  if (timelineActiveIndex[key] === activeIdx) return;
+  timelineActiveIndex[key] = activeIdx;
+  items.forEach((li, i) => {
+    const isAct = i === activeIdx;
+    li.classList.toggle('is-active', isAct);
+    li.classList.toggle('is-past', activeIdx >= 0 && i < activeIdx);
+    if (isAct) li.setAttribute('aria-current', 'step');
+    else li.removeAttribute('aria-current');
+  });
+  if (activeIdx >= 0 && !document.body.classList.contains('is-fullview')) {
+    const row = items[activeIdx];
+    const targetTop = row.offsetTop - list.clientHeight * 0.36;
+    list.scrollTo({ top: Math.max(0, targetTop), behavior: reducedMotion ? 'auto' : 'smooth' });
+  }
 }
 
 /** View-mode note for a rocket, honest about what the 3D view shows. */
@@ -936,6 +1042,7 @@ let spacex = null;
 let activeTab = 'jwst';
 let viewMode = 'flight';
 let launch = null;
+let governor = null;
 let dataIn = false;
 let stopCountdowns = [];
 
@@ -992,15 +1099,44 @@ function dipRocket(swap) {
 /** Tell the telescope scene what the page covers, so name tags keep clear. */
 function syncCovered() {
   if (!space) return;
-  const rects = [
-    document.getElementById('topbar'),
-    document.getElementById('legal'),
-    ...tl.root.querySelectorAll('.tl-row, .tl-clock'),
-  ].filter(Boolean).map((n) => n.getBoundingClientRect()).filter((r) => r.width);
-  const panel = document.querySelector('.panel.is-active .panel-inner')?.getBoundingClientRect();
+  const full = document.body.classList.contains('is-fullview');
+  const nodes = full
+    ? [...tl.root.querySelectorAll('.tl-row, .tl-panel, .tl-clock')]
+    : [
+      document.getElementById('topbar'),
+      document.getElementById('legal'),
+      ...tl.root.querySelectorAll('.tl-row, .tl-panel, .tl-clock'),
+    ];
+  const rects = nodes.filter((n) => n && !n.hidden).map((n) => n.getBoundingClientRect()).filter((r) => r.width);
+  const panel = !full ? document.querySelector('.panel.is-active .panel-inner')?.getBoundingClientRect() : null;
   // On a phone the panel scrolls below the canvas rather than beside it.
   if (panel && window.innerWidth > 900) rects.push({ left: -1e4, right: panel.right, top: -1e4, bottom: 1e4 });
   space.covered = rects;
+}
+
+const fullviewExitBtn = document.getElementById('fullview-exit');
+const hasActiveScene = () => (isRocket(activeTab) ? Boolean(shipScene) : Boolean(space));
+
+function syncFullViewExit() {
+  const full = document.body.classList.contains('is-fullview');
+  const flRoot = document.getElementById('fl-root');
+  const hasHudButton = (!tl.root.hidden && tl.full && !tl.full.hidden)
+    || (flRoot && !flRoot.hidden);
+  if (fullviewExitBtn) fullviewExitBtn.hidden = !(full && !hasHudButton);
+}
+
+/** Cinema / Full-View mode across telescope tabs and rocket modes (desktop > 900px, requires a live 3D scene). */
+function setFullView(on) {
+  const want = Boolean(on) && window.innerWidth > 900 && hasActiveScene();
+  document.body.classList.toggle('is-fullview', want);
+  tl.full?.setAttribute('aria-pressed', String(want));
+  document.getElementById('fl-full')?.setAttribute('aria-pressed', String(want));
+  syncFullViewExit();
+  const shift = want ? 0 : 0.15;
+  if (space) { space.panelShift = shift; space.resize(); }
+  if (shipScene) { shipScene.panelShift = shift; shipScene.resize(); }
+  launch?.measureBox();
+  syncCovered();
 }
 
 /** Show the selected rocket in the shared 3D scene. */
@@ -1024,8 +1160,16 @@ function syncLaunch() {
   document.body.classList.toggle('is-launch', isRocket(activeTab) && viewMode === 'flight');
   if (on) {
     document.getElementById('fl-root').style.setProperty('--accent', ROCKETS[activeTab].accent);
+    syncRocketTimeline(activeTab);
     launch.open();
-  } else launch?.close();
+  } else {
+    launch?.close();
+    if (isRocket(activeTab)) {
+      syncRocketTimeline(activeTab);
+      syncTimelineHighlight(activeTab, null);
+    }
+  }
+  syncFullViewExit();
   syncNote();
 }
 
@@ -1044,18 +1188,45 @@ const tl = {
   allLabel: document.getElementById('tl-all-label'),
   toggle: document.getElementById('tl-toggle'),
   label: document.getElementById('tl-label'),
+  full: document.getElementById('tl-full'),
+  panel: document.getElementById('tl-panel'),
+  play: document.getElementById('tl-play'),
+  playLabel: document.getElementById('tl-play-label'),
   speeds: document.getElementById('tl-speeds'),
+  scrub: document.getElementById('tl-scrub'),
+  start: document.getElementById('tl-start'),
+  end: document.getElementById('tl-end'),
   clock: document.getElementById('tl-clock'),
   rate: 1000,
   on: false,
+  scrubbing: false,
   shownAt: 0,
 };
+
+function syncTimeLapsePlay() {
+  const paused = Boolean(space?.paused);
+  tl.play.dataset.state = paused ? 'play' : 'pause';
+  tl.playLabel.textContent = paused ? 'Play' : 'Pause';
+  tl.play.setAttribute('aria-pressed', String(paused));
+  tl.play.title = paused ? 'Resume time-lapse' : 'Pause time-lapse';
+}
+
+function syncTimeLapseScrub(sim) {
+  if (!space || !tl.on) return;
+  const span = Math.max(1, (space._lapseEnd ?? sim) - (space._lapseStart ?? sim));
+  const frac = Math.max(0, Math.min(1, (sim - space._lapseStart) / span));
+  if (!tl.scrubbing) tl.scrub.value = String(Math.round(frac * 1000));
+  tl.scrub.style.setProperty('--pct', `${(frac * 100).toFixed(2)}%`);
+}
 
 function setTimeLapse(on) {
   if (!space) return;
   if (on && !space.setTimeScale(tl.rate)) {
     tl.toggle.disabled = true;
     tl.toggle.title = NO_FUTURE;
+    tl.scrub.disabled = true;
+    tl.play.disabled = true;
+    tl.panel.hidden = true;
     tickTimeLapse(true);
     return;
   }
@@ -1063,7 +1234,15 @@ function setTimeLapse(on) {
   tl.on = on;
   tl.toggle.setAttribute('aria-pressed', String(on));
   tl.label.textContent = on ? 'Back to real time' : 'Speed up time';
-  tl.speeds.hidden = !on;
+  tl.panel.hidden = !on;
+  if (on) {
+    tl.scrub.disabled = false;
+    tl.play.disabled = false;
+    const endShort = utc(new Date(space._lapseEnd).toISOString()).replace(/ \d{4},/, ',').replace(' UTC', '');
+    tl.end.textContent = endShort;
+    syncTimeLapsePlay();
+    syncTimeLapseScrub(space.simNow());
+  }
   tickTimeLapse(true);
   tickOrbiters();
   tickL2Tiles();
@@ -1094,15 +1273,17 @@ function tickTimeLapse(force = false) {
     tl.clock.textContent = held || (tl.toggle.disabled ? NO_FUTURE : `Real time · ${utc(new Date(sim).toISOString())}`);
     return;
   }
+  syncTimeLapseScrub(sim);
   // Year dropped: the loop is at most ~16 days long, and the full form overflows a phone.
   const end = utc(new Date(space._lapseEnd).toISOString()).replace(/ \d{4},/, ',');
   // Phrases are nowrap spans, so a narrow screen breaks between them, not inside one.
   const s1 = el('span');
   s1.append(el('strong', null, utc(new Date(sim).toISOString())));
+  const paceText = space.paused ? 'Paused' : `${nf(tl.rate)}×`;
   tl.clock.replaceChildren(
     s1,
     ' ',
-    el('span', null, `· ${durationText(sim - Date.now())} ahead · ${nf(tl.rate)}×`),
+    el('span', null, `· ${durationText(sim - Date.now())} ahead · ${paceText}`),
     document.createElement('br'),
     el('span', null, 'Predicted positions ·'),
     ' ',
@@ -1111,18 +1292,49 @@ function tickTimeLapse(force = false) {
 }
 
 tl.toggle.addEventListener('click', () => setTimeLapse(!tl.on));
+tl.full?.addEventListener('click', () => setFullView(!document.body.classList.contains('is-fullview')));
+fullviewExitBtn?.addEventListener('click', () => setFullView(false));
+tl.play.addEventListener('click', () => {
+  if (!space || !tl.on) return;
+  space.setPaused(!space.paused);
+  syncTimeLapsePlay();
+  tickTimeLapse(true);
+  tickOrbiters();
+  tickL2Tiles();
+});
+const endScrub = () => { tl.scrubbing = false; };
+tl.scrub.addEventListener('pointerdown', () => { tl.scrubbing = true; });
+tl.scrub.addEventListener('pointercancel', endScrub);
+tl.scrub.addEventListener('change', endScrub);
+window.addEventListener('pointerup', endScrub);
+window.addEventListener('pointercancel', endScrub);
+window.addEventListener('blur', endScrub);
+tl.scrub.addEventListener('input', () => {
+  if (!space || !tl.on) return;
+  const frac = Math.max(0, Math.min(1, Number(tl.scrub.value) / 1000));
+  const ms = space._lapseStart + frac * (space._lapseEnd - space._lapseStart);
+  space.seekTime(ms);
+  tl.scrub.style.setProperty('--pct', `${(frac * 100).toFixed(2)}%`);
+  tickTimeLapse(true);
+  tickOrbiters();
+  tickL2Tiles();
+});
 tl.speeds.addEventListener('click', (e) => {
   const b = e.target.closest('.tl-speed');
   if (!b) return;
   tl.rate = Number(b.dataset.rate);
   for (const x of tl.speeds.querySelectorAll('.tl-speed')) x.classList.toggle('is-active', x === b);
-  if (tl.on) space.setTimeScale(tl.rate);
+  if (tl.on) {
+    const wasPaused = space.paused;
+    space.setTimeScale(tl.rate);
+    if (wasPaused) space.setPaused(true);
+  }
   tickTimeLapse(true);
 });
 
 /** The controls belong to the telescope scene, in the selected telescope's colour. */
 function showTimeLapseFor(tab) {
-  tl.root.hidden = !isSpace(tab);
+  tl.root.hidden = !space || !isSpace(tab);
   if (isSpace(tab)) tl.root.style.setProperty('--accent', `#${BODIES[tab].color.toString(16).padStart(6, '0')}`);
   syncAllButton();
   tickTimeLapse(true); // its text can differ by telescope, and with it its size
@@ -1170,6 +1382,7 @@ function selectTab(tab, { push = false } = {}) {
   if (window.innerWidth <= 900) window.scrollTo(0, 0);
 
   const rocket = isRocket(tab);
+  governor?.reset(rocket ? 'rocket' : 'space');
   if (rocket) {
     // Toggle is-launch BEFORE resizing so mobile --stage-h matches the new view.
     document.body.classList.toggle('is-launch', viewMode === 'flight');
@@ -1189,6 +1402,8 @@ function selectTab(tab, { push = false } = {}) {
   }
   showStage(rocket ? canvasShip : canvasSpace);
   showTimeLapseFor(tab);
+  if (document.body.classList.contains('is-fullview') && !hasActiveScene()) setFullView(false);
+  else syncFullViewExit();
   if (location.hash !== `#${tab}`) {
     history[push ? 'pushState' : 'replaceState'](null, '', `#${tab}`);
   }
@@ -1225,7 +1440,19 @@ async function boot() {
     space = new SpaceScene(canvasSpace);
     shipScene = new RocketScene(canvasShip);
     shipScene.setMode(viewMode);
-    launch = createLaunchControls({ ship: shipScene, canvas: canvasShip, still: reducedMotion, onMission: syncNote });
+    launch = createLaunchControls({
+      ship: shipScene,
+      canvas: canvasShip,
+      still: reducedMotion,
+      onMission: () => {
+        syncRocketTimeline(activeTab);
+        syncNote();
+      },
+      onTime: (t) => {
+        if (isRocket(activeTab) && viewMode === 'flight') syncTimelineHighlight(activeTab, t);
+      },
+      onFullToggle: setFullView,
+    });
     // Click a telescope to open its tab; clicking the one already selected
     // flies back to it (after zooming out, say).
     space.onPick = (key) => {
@@ -1252,22 +1479,23 @@ async function boot() {
     let last = performance.now();
     // Not until the page has settled: loading is slow for reasons other than pixels.
     const settledAt = last + 6000;
-    const governor = createResolutionGovernor(Math.min(window.devicePixelRatio, 2), (ratio) => {
-      space?.setPixelRatio(ratio);
-      shipScene?.setPixelRatio(ratio);
+    governor = createResolutionGovernor(Math.min(window.devicePixelRatio, 2), (ratio, sceneKey) => {
+      if (sceneKey === 'rocket') shipScene?.setPixelRatio(ratio);
+      else space?.setPixelRatio(ratio);
     });
     const loop = (now) => {
       const dt = Math.min(0.05, (now - last) / 1000);
-      if (now > settledAt) governor(now - last);
+      const rocket = isRocket(activeTab);
+      if (now > settledAt) governor(now - last, rocket ? 'rocket' : 'space');
       last = now;
-      if (isRocket(activeTab)) {
+      if (rocket) {
         launch?.frame(dt);
         shipScene?.render(dt);
       } else if (space) {
         space.render(dt);
         tickTimeLapse();
         // Hours pass per second in a time-lapse; the 1 s tile refresh is too slow.
-        if (space.rate !== 1 && now - (tl.tilesAt ?? 0) > 250) {
+        if (space.rate !== 1 && !space.paused && now - (tl.tilesAt ?? 0) > 250) {
           tl.tilesAt = now;
           tickOrbiters();
           tickL2Tiles();
@@ -1303,6 +1531,9 @@ async function boot() {
   if (!w || w.end - w.start < 2 * 3600000) {
     tl.toggle.disabled = true;
     tl.toggle.title = NO_FUTURE;
+    tl.scrub.disabled = true;
+    tl.play.disabled = true;
+    tl.panel.hidden = true;
   }
   tickTimeLapse(true);
   for (const stop of stopCountdowns) stop();
@@ -1393,9 +1624,66 @@ document.getElementById('tabs').addEventListener('keydown', (e) => {
   selectTab(next.dataset.tab, { push: true });
 });
 
+// Global Cinema / Full-View keyboard shortcuts (H to toggle on desktop, Esc to exit).
+window.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'Escape' && document.body.classList.contains('is-fullview')) {
+    e.preventDefault();
+    setFullView(false);
+    return;
+  }
+  if ((e.key === 'h' || e.key === 'H') && window.innerWidth > 900) {
+    if (e.target?.closest?.('input, select, textarea, [contenteditable=""], [contenteditable="true"]')) return;
+    e.preventDefault();
+    setFullView(!document.body.classList.contains('is-fullview'));
+  }
+});
+// The narrow layout has no full view, nor the button to leave it by: turning a
+// tablet on its side and back would strand the panel out of sight.
+window.matchMedia('(max-width: 900px)').addEventListener('change', (e) => {
+  if (e.matches && document.body.classList.contains('is-fullview')) setFullView(false);
+});
+
 // One 3D view mode shared by all rocket tabs; every panel's toggle and note
-// stay in step with it.
+// stay in step with it. Clicking a Flight Timeline row jumps straight there.
 document.getElementById('panels').addEventListener('click', (e) => {
+  const tlBtn = e.target.closest('.timeline .t-btn');
+  if (tlBtn && isRocket(activeTab) && shipScene && launch) {
+    const missionId = tlBtn.dataset.missionId ?? '';
+    const t = Number(tlBtn.dataset.t);
+    const label = tlBtn.dataset.label ?? '';
+    const jumpIntoMission = () => {
+      const idx = shipScene.missions.findIndex((m) => m.id === missionId);
+      if (idx < 0) return;
+      if (shipScene.mission !== idx) {
+        shipScene.loadMission(idx);
+        launch.open();
+        syncRocketTimeline(activeTab);
+        syncNote();
+      }
+      launch.jumpToTime(t, label);
+    };
+    if (viewMode !== 'flight') {
+      viewMode = 'flight';
+      for (const s of document.querySelectorAll('.seg')) {
+        const on = s.dataset.mode === viewMode;
+        s.classList.toggle('is-active', on);
+        s.setAttribute('aria-pressed', String(on));
+      }
+      dipRocket(() => {
+        document.body.classList.toggle('is-launch', isRocket(activeTab));
+        shipScene.setMode('flight');
+        syncLaunch();
+        jumpIntoMission();
+      });
+    } else {
+      jumpIntoMission();
+    }
+    if (window.innerWidth <= 900) {
+      window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
+    }
+    return;
+  }
   const btn = e.target.closest('.seg');
   if (!btn) return;
   viewMode = btn.dataset.mode;
